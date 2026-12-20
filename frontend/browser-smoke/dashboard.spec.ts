@@ -40,6 +40,7 @@ async function installMobileContainmentFixtures(page: Page, accounts = [
   const fixtures: Record<string, unknown> = {
     "/api/dashboard-auth/session": createDashboardAuthSession({ authenticated: true, passwordRequired: true }),
     "/api/dashboard/overview": createDashboardOverview({ accounts }),
+    "/api/dashboard/cloud-compute": { status: "disabled", checked: null, accounts: [], jobs: [] },
     "/api/dashboard/projections": createDashboardProjections(),
     "/api/request-logs/options": createRequestLogFilterOptions({ accountIds: accounts.map((account) => account.accountId) }),
     "/api/request-logs": createRequestLogsResponse([createRequestLogEntry({ accountId: "acc_primary", requestId: "req_mobile_containment" })], 1, false),
@@ -188,6 +189,12 @@ test("dashboard usage donuts stay within supported viewports", async ({ page }) 
 
   for (const viewportCase of viewportCases) {
     await page.setViewportSize(viewportCase.size);
+
+    // ResizeObserver updates the chart layout after the viewport change.
+    // Require the target viewport and containment before sampling every card.
+    await expect.poll(() => page.evaluate(() => [
+      document.documentElement.clientWidth, document.documentElement.scrollWidth,
+    ])).toEqual([viewportCase.size.width, viewportCase.size.width]);
 
     const usageMetrics = await usageHeadings.evaluateAll((headings) =>
       headings.map((heading) => {
