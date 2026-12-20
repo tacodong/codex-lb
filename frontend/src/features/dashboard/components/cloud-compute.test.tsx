@@ -21,6 +21,11 @@ describe("Cloud compute", () => {
     expect(screen.getByText("Needs reconciliation")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "run-1" })).toHaveAttribute("href", `https://chatgpt.com/local/${thread}`);
   });
+  it("reports an initial status request failure without cached data", async () => {
+    server.use(http.get("/api/dashboard/cloud-compute", () => HttpResponse.error()));
+    renderWithProviders(<CloudCompute />);
+    expect(await screen.findByText("Status unavailable")).toBeInTheDocument();
+  });
   it("shows a configured but unavailable source", async () => {
     server.use(http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({
       status: "unavailable", checked: null, accounts: [], jobs: [],

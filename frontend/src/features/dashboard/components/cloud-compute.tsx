@@ -32,8 +32,8 @@ export function CloudCompute() {
     refetchInterval: (query) => query.state.data?.status === "disabled" ? false : 30000,
     retry: false,
   });
-  if (!data || data.status === "disabled") return null;
-  const unavailable = isError || data.status === "unavailable";
+  if (!isError && (!data || data.status === "disabled")) return null;
+  const unavailable = !data || isError || data.status === "unavailable";
   return (
     <details className="rounded-xl border bg-card p-4">
       <summary className="cursor-pointer text-sm font-semibold">
