@@ -68,10 +68,14 @@ async def read_cloud_status(session: AsyncSession) -> CloudStatus:
     try:
         if not await session.scalar(text("SELECT to_regnamespace('cloud_compute') IS NOT NULL")):
             return CloudStatus(status="disabled")
-        async with session.begin_nested():
+        async with session.begin_nested() as scope:
+            # The existing application connection may also own unrelated tables.
+            # Limit this read, then restore the caller's exact role via the savepoint.
+            await session.execute(text("SET LOCAL ROLE cloud_compute_reader"))
             row = (
                 await session.execute(text("SELECT checked, accounts, jobs FROM cloud_compute.dashboard"))
             ).one_or_none()
+            await scope.rollback()
         if row is not None:
             age = datetime.now(UTC) - row.checked
             return CloudStatus(

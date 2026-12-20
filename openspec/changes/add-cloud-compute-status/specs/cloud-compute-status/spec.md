@@ -14,3 +14,7 @@ The dashboard SHALL show a read-only Cloud compute panel to account administrato
 #### Scenario: Disabled or unauthorized
 - **WHEN** the integration is absent or a viewer lacks account administration permission
 - **THEN** the dashboard does not display Cloud workload data
+
+#### Scenario: Database read scope
+- **WHEN** the configured dashboard reads a Cloud snapshot
+- **THEN** it selects the view as cloud_compute_reader inside a savepoint, restores the caller role and fails closed if role selection is denied
