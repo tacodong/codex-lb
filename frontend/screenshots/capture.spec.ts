@@ -63,6 +63,7 @@ async function interceptApi(
     const p = url.pathname;
 
     if (p === "/api/dashboard-auth/session") return fulfill(route, session);
+    if (p === "/api/dashboard/cloud-compute") return fulfill(route, { status: "disabled", checked: null, accounts: [], jobs: [] });
     if (p === "/api/dashboard/overview") return fulfill(route, overview);
     if (p === "/api/request-logs/options") return fulfill(route, filterOptions);
     if (p === "/api/request-logs") {
@@ -385,4 +386,25 @@ test("login", async ({ page }) => {
     session: unauthenticatedSession,
     waitFor: 'input[type="password"]',
   });
+});
+
+test("cloud compute panel", async ({ page }) => {
+  await applyTheme(page, "light");
+  await interceptApi(page);
+  await page.route("**/api/dashboard/cloud-compute", (route) => fulfill(route, {
+    status: "current", checked: "2026-10-16T08:28:00Z",
+    accounts: ["build", "review"].map((alias, i) => ({
+      alias, workspace: "engineering", plan: i ? "team" : "self_serve_business_prolite",
+      slots: 2, busy: i ? 0 : 1, state: "ready", workloads: ["linux-tests"],
+      windows: [{ minutes: 10080, remaining: i ? 61 : 83, reset: "2026-10-19T08:00:00Z" }],
+    })),
+    jobs: [{ id: "example-42", workload: "linux-tests", revision: "a".repeat(40), seat: "build",
+      state: "running", created: "2026-10-16T08:27:00Z", receipt: null, thread: null }],
+  }));
+  await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+  await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS + " .animate-fade-in-up { opacity: 1 !important; transform: none !important; }" });
+  const panel = page.locator("details").filter({ hasText: "Cloud compute" });
+  await panel.locator("summary").press("Enter");
+  await expect(panel.getByText("example-42")).toBeVisible();
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, "cloud-compute.jpg"), quality: 90 });
 });

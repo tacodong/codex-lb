@@ -11,6 +11,7 @@ from app.core.auth.dependencies import (
 from app.core.openai.model_registry import get_model_registry, is_public_model
 from app.db.session import detach_session_objects, get_background_session
 from app.dependencies import DashboardContext, get_dashboard_context
+from app.modules.dashboard.cloud_compute import CloudStatus, read_cloud_status
 from app.modules.dashboard.schemas import (
     DashboardOverviewResponse,
     DashboardOverviewTimeframeKey,
@@ -104,3 +105,12 @@ async def list_models() -> dict:
             }
         )
     return {"models": models}
+
+
+@router.get(
+    "/dashboard/cloud-compute",
+    response_model=CloudStatus,
+    dependencies=[Depends(require_dashboard_permission(Permission.ACCOUNTS_WRITE))],
+)
+async def cloud_compute(context: DashboardContext = Depends(get_dashboard_context)) -> CloudStatus:
+    return await read_cloud_status(context.session)

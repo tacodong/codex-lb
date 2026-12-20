@@ -1,6 +1,17 @@
 # syntax=docker/dockerfile:1
 FROM ghcr.io/astral-sh/uv:0.12.12 AS uv-bin
 
+FROM oven/bun:1.4.2-alpine AS frontend-build
+
+WORKDIR /app/frontend
+
+COPY frontend/package.json frontend/bun.lock ./
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile
+
+COPY frontend ./
+RUN bun run build
+
 FROM rust:1.96.0-slim-bookworm AS native-egress-build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -10,17 +21,22 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked --package codex-lb-egress-worker --bin codex-lb-native-egress \
     && cp target/release/codex-lb-native-egress /tmp/codex-lb-native-egress
 
-# Keep the qualified OS and dashboard; apply the scoped dependency locks.
+# Keep the qualified OS; apply the scoped dependency locks.
 FROM ghcr.io/soju06/codex-lb:1.25.0-beta.9@sha256:514b4d7fc0c2a7dea5ced20f97eceb43910b1276738a87fa56484f3f4dfde7f7
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
+       libc-bin=2.41-12+deb13u6 \
+       libc6=2.41-12+deb13u6 \
+       libzstd1=1.5.7+dfsg-1+deb13u1 \
+       login.defs=1:4.17.5-0+deb13u1 \
+       passwd=1:4.17.5-0+deb13u1 \
        apt=3.0.4 \
        libapt-pkg7.0=3.0.4 \
        libpcre2-8-0=10.46-1~deb13u3 \
-       libssl3t64=3.5.7-1~deb13u3 \
-       openssl=3.5.7-1~deb13u3 \
-       openssl-provider-legacy=3.5.7-1~deb13u3 \
+       libssl3t64=3.5.10-1~deb13u1 \
+       openssl=3.5.10-1~deb13u1 \
+       openssl-provider-legacy=3.5.10-1~deb13u1 \
        zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=bind,from=uv-bin,source=/uv,target=/uv,ro \
@@ -38,6 +54,8 @@ COPY --chown=app:app app/core/clients/native_egress.py app/core/clients/proxy_we
 COPY --chown=app:app app/core/openai/requests.py /app/app/core/openai/requests.py
 COPY --chown=app:app app/core/openai/chat_requests.py /app/app/core/openai/chat_requests.py
 COPY --chown=app:app app/modules/proxy/api.py /app/app/modules/proxy/api.py
+COPY --chown=app:app --from=frontend-build /app/app/static /app/app/static
+COPY --chown=app:app app/modules/dashboard/api.py app/modules/dashboard/cloud_compute.py /app/app/modules/dashboard/
 COPY --chown=app:app app/main.py /app/app/main.py
 COPY --chown=app:app app/core/auth/dependencies.py /app/app/core/auth/dependencies.py
 COPY --chown=app:app app/db/sqlite_utils.py /app/app/db/sqlite_utils.py
