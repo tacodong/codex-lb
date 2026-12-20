@@ -44,6 +44,9 @@ export function installAccessCacheEviction(client: QueryClient = defaultQueryCli
     const lostUsersManage =
       hasPermission(previous.permissions, "users:manage") && !hasPermission(state.permissions, "users:manage");
     const accountChanged = (previous.user?.id ?? null) !== (state.user?.id ?? null);
+    if (accountChanged || (hasPermission(previous.permissions, "accounts:write") && !hasPermission(state.permissions, "accounts:write"))) {
+      client.removeQueries({ queryKey: ["dashboard", "cloud-compute"] });
+    }
     if (lostUsersManage || accountChanged) {
       evictUsersManageQueries(client);
     }

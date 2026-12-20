@@ -868,6 +868,7 @@ export const handlers = [
     });
   }),
 
+  http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({ status: "disabled", checked: null, accounts: [], jobs: [] })),
   http.get("/api/dashboard/overview", () => {
     return HttpResponse.json(
       createDashboardOverview({
