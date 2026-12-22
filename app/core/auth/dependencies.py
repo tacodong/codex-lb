@@ -28,6 +28,7 @@ from app.core.auth.dashboard_access import (
 from app.core.auth.dashboard_mode import DashboardAuthMode, DashboardRequestAuth, get_dashboard_request_auth
 from app.core.auth.dashboard_users_cache import DashboardUsersCache, get_dashboard_users_cache
 from app.core.auth.external_identity import resolve_trusted_header_request
+from app.core.auth.inference_transport import check_http_inference
 from app.core.auth.step_up import (
     STEP_UP_COOKIE,
     STEP_UP_UNAVAILABLE_MESSAGE,
@@ -110,6 +111,13 @@ async def validate_proxy_api_key(
     if request.headers.getlist(CODEX_LB_REQUIRED_CAPABILITY_HEADER):
         return await validate_required_proxy_api_key_authorization(authorization)
     return await validate_proxy_api_key_authorization(authorization, request=request)
+
+
+async def validate_inference_key(
+    request: Request, key: ApiKeyData | None = Security(validate_proxy_api_key)
+) -> ApiKeyData | None:
+    check_http_inference(request, key)
+    return key
 
 
 async def validate_proxy_api_key_authorization(

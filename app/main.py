@@ -26,6 +26,7 @@ from starlette.staticfiles import StaticFiles
 from app.core.audit.service import drain_audit_log_tasks
 from app.core.auth.dashboard_users_cache import get_dashboard_users_cache
 from app.core.auth.guardian import build_auth_guardian_scheduler
+from app.core.auth.inference_transport import load_http_exceptions
 from app.core.auth.providers.registry import get_auth_provider_registry
 from app.core.balancer import configure_replica_salt
 from app.core.bootstrap import ensure_auto_bootstrap_token, log_bootstrap_token
@@ -1017,7 +1018,19 @@ def create_keyed_serving_replica_app() -> FastAPI:
     return create_app(sqlite_serving_replica=True, proxy_api_keys_required=True)
 
 
-def create_app(*, sqlite_serving_replica: bool = False, proxy_api_keys_required: bool = False) -> FastAPI:
+def create_ws_first_serving_replica_app() -> FastAPI:
+    return create_app(sqlite_serving_replica=True, http_policy=Path("/app/http-exceptions.json"))
+
+
+def create_ws_first_keyed_serving_replica_app() -> FastAPI:
+    return create_app(
+        sqlite_serving_replica=True, proxy_api_keys_required=True, http_policy=Path("/app/http-exceptions.json")
+    )
+
+
+def create_app(
+    *, sqlite_serving_replica: bool = False, proxy_api_keys_required: bool = False, http_policy: Path | None = None
+) -> FastAPI:
     settings = get_settings()
     configure_memory_monitor(reject_threshold_mb=settings.memory_reject_threshold_mb)
     app = FastAPI(
@@ -1028,6 +1041,7 @@ def create_app(*, sqlite_serving_replica: bool = False, proxy_api_keys_required:
     )
     app.state.sqlite_serving_replica = sqlite_serving_replica
     app.state.proxy_api_keys_required = proxy_api_keys_required
+    app.state.http_inference_exceptions = None if http_policy is None else load_http_exceptions(http_policy)
     if settings.otel_enabled:
         from app.core.tracing.otel import init_tracing
 

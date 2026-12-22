@@ -38,6 +38,7 @@ from app.core import usage as usage_core
 from app.core.auth.dependencies import (
     set_openai_error_format,
     validate_codex_provider_usage_identity,
+    validate_inference_key,
     validate_proxy_api_key,
     validate_proxy_api_key_authorization,
     validate_required_proxy_api_key,
@@ -1142,7 +1143,7 @@ async def responses(
     # ``JsonValue`` union here only walked the whole tree a second time.
     payload: dict[str, Any] = Body(...),
     context: ProxyContext = Depends(get_proxy_context),
-    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+    api_key: ApiKeyData | None = Security(validate_inference_key),
 ) -> Response:
     capability_transport_denial = await _required_capability_http_transport_denial(request, api_key, payload=payload)
     if capability_transport_denial is not None:
@@ -1352,7 +1353,7 @@ async def v1_responses(
     payload: V1ResponsesRequest = Body(...),
     _raw_trigger_validation: None = Depends(_capture_raw_compaction_trigger_error),
     context: ProxyContext = Depends(get_proxy_context),
-    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+    api_key: ApiKeyData | None = Security(validate_inference_key),
 ) -> Response:
     capability_transport_denial = await _required_capability_http_transport_denial(request, api_key, payload=payload)
     if capability_transport_denial is not None:
@@ -4422,7 +4423,7 @@ async def v1_chat_completions(
     request: Request,
     payload: ChatCompletionsRequest = Body(...),
     context: ProxyContext = Depends(get_proxy_context),
-    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+    api_key: ApiKeyData | None = Security(validate_inference_key),
 ) -> Response:
     capability_transport_denial = await _required_capability_http_transport_denial(request, api_key)
     if capability_transport_denial is not None:

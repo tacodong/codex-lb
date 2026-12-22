@@ -72,3 +72,4 @@ COPY --chown=app:app app/core/clients/proxy.py /app/app/core/clients/proxy.py
 COPY --chown=app:app app/core/clients/codex_version.py /app/app/core/clients/codex_version.py
 COPY --chown=app:app app/modules/health/api.py app/modules/health/schemas.py /app/app/modules/health/
 COPY --chown=app:app app/modules/rate_limit_reset_credits/api.py /app/app/modules/rate_limit_reset_credits/api.py
+COPY --chown=app:app app/core/auth/inference_transport.py /app/app/core/auth/inference_transport.py
