@@ -94,6 +94,7 @@ export function ApiDetail({
 			totalTokens: usage7Day.totalTokens,
 			cachedInputTokens: usage7Day.cachedInputTokens,
 			totalCostUsd: usage7Day.totalCostUsd,
+			cacheHitRatio: usage7Day.cacheHitRatio,
 		};
 	}, [usage7Day]);
 

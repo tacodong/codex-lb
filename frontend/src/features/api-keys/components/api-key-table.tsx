@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatCachedTokens } from "@/features/api-keys/cached-tokens";
 import type { ApiKey, LimitRule, LimitType } from "@/features/api-keys/schemas";
 import { useDateDisplayFormatStore, type DateDisplayFormat } from "@/hooks/use-date-format";
 import { formatCompactNumber, formatCurrency, formatTimeLong } from "@/utils/formatters";
@@ -59,16 +60,13 @@ function formatLimitSummary(limits: LimitRule[], t: ReturnType<typeof useTransla
 }
 
 function formatUsageSummary(
-  requestCount: number,
-  totalTokens: number,
-  cachedInputTokens: number,
-  totalCostUsd: number,
+  usage: NonNullable<ApiKey["usageSummary"]>,
   t: ReturnType<typeof useTranslation>["t"],
 ): string {
-  const total = formatCompactNumber(totalTokens);
-  const cached = formatCompactNumber(cachedInputTokens);
-  const requests = formatCompactNumber(requestCount);
-  const cost = formatCurrency(totalCostUsd);
+  const total = formatCompactNumber(usage.totalTokens);
+  const cached = formatCachedTokens(usage.cachedInputTokens, usage.cacheHitRatio, t);
+  const requests = formatCompactNumber(usage.requestCount);
+  const cost = formatCurrency(usage.totalCostUsd);
   return t("apiKeys.table.usageSummary", { total, cached, requests, cost });
 }
 
@@ -77,13 +75,7 @@ function getUsageValue(apiKey: ApiKey, t: ReturnType<typeof useTranslation>["t"]
     return t("apiKeys.table.noUsage");
   }
 
-  return formatUsageSummary(
-    apiKey.usageSummary.requestCount,
-    apiKey.usageSummary.totalTokens,
-    apiKey.usageSummary.cachedInputTokens,
-    apiKey.usageSummary.totalCostUsd,
-    t,
-  );
+  return formatUsageSummary(apiKey.usageSummary, t);
 }
 
 function getLimitValue(apiKey: ApiKey, t: ReturnType<typeof useTranslation>["t"]): string {

@@ -1193,6 +1193,7 @@ export function createApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
 			totalTokens: 50_000,
 			cachedInputTokens: 10_000,
 			totalCostUsd: 1.23,
+			cacheHitRatio: 0.25,
 		},
 		limits: [
 			{
@@ -1235,6 +1236,7 @@ export function createDefaultApiKeys(): ApiKey[] {
 				totalTokens: 12_500,
 				cachedInputTokens: 2_200,
 				totalCostUsd: 0.42,
+				cacheHitRatio: null,
 			},
 			limits: [],
 		}),
@@ -1291,6 +1293,7 @@ export function createApiKeyUsage7Day(
 		keyId: "key_1",
 		totalTokens: 280_000,
 		cachedInputTokens: 45_000,
+		cacheHitRatio: 0.1875,
 		totalRequests: 350,
 		totalCostUsd: 2.47,
 		...overrides,

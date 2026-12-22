@@ -83,18 +83,20 @@ describe("ApiDetail", () => {
 					totalTokens: 15,
 					cachedInputTokens: 0,
 					totalCostUsd: 0.01,
+					cacheHitRatio: null,
 				},
 			}),
 			usage7Day: createApiKeyUsage7Day({
 				totalTokens: 280_000,
 				cachedInputTokens: 45_000,
+				cacheHitRatio: 0.1875,
 				totalRequests: 350,
 				totalCostUsd: 2.47,
 			}),
 		});
 
 		expect(screen.getByText(/280K tok/)).toBeInTheDocument();
-		expect(screen.getByText(/45K cached/)).toBeInTheDocument();
+		expect(screen.getByText("45K cached (18.8% hit)")).toBeInTheDocument();
 		expect(screen.getByText(/350 req/)).toBeInTheDocument();
 		expect(screen.getByText(/\$2.47/)).toBeInTheDocument();
 	});
@@ -179,6 +181,7 @@ describe("ApiDetail", () => {
 					totalTokens: 15,
 					cachedInputTokens: 0,
 					totalCostUsd: 0.01,
+					cacheHitRatio: null,
 				},
 			}),
 			usage7Day: null,
@@ -198,6 +201,7 @@ describe("ApiDetail", () => {
 					totalTokens: 15,
 					cachedInputTokens: 0,
 					totalCostUsd: 0.01,
+					cacheHitRatio: null,
 				},
 			}),
 			usage7Day: null,

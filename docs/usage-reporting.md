@@ -15,6 +15,10 @@ The **Request Logs** token cell shows total tokens, with reported cached-input a
 
 The **Reports** page shows the reported reasoning total for the selected date range and filters. Its coverage count states how many requests supplied a reasoning value. The daily breakdown and CSV export include the same reasoning field.
 
+The **APIs** page and the API key table show each key's cache hit rate next to its cached count: cached input tokens divided by all input tokens. The key detail covers the last 7 days, and the table covers the key's whole history. No rate appears when the key has no cached tokens, because the stored totals cannot tell a miss from a provider that did not report a cached count. A request without a reported cached count adds to the input total, so it lowers the rate.
+
+*Spec: [api-keys](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/api-keys)*
+
 ## Missing Usage
 
 A reported zero remains `0`. A missing value remains unknown and appears as `—` in the daily report or is omitted from request details. codex-lb does not turn missing usage into zero.

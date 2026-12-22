@@ -632,6 +632,7 @@ async def test_usage_7d_sums_only_recent_request_logs(async_client):
         "totalCostUsd": 0.53,
         "totalRequests": 3,
         "cachedInputTokens": 21,
+        "cacheHitRatio": 0.1615,
         "accountCosts": [
             {
                 "accountId": None,
@@ -641,6 +642,13 @@ async def test_usage_7d_sums_only_recent_request_logs(async_client):
             }
         ],
     }
+
+    # The key list covers the key's whole history, including the old request.
+    listed = await async_client.get("/api/api-keys/")
+    assert listed.status_code == 200
+    summary = next(row for row in listed.json() if row["id"] == key_id)["usageSummary"]
+    assert summary["cachedInputTokens"] == 71
+    assert summary["cacheHitRatio"] == 0.1127
 
 
 @pytest.mark.asyncio
@@ -684,6 +692,7 @@ async def test_usage_7d_clamps_cached_input_tokens_to_total_input(async_client):
         "totalCostUsd": 0.15,
         "totalRequests": 2,
         "cachedInputTokens": 14,
+        "cacheHitRatio": 1.0,
         "accountCosts": [
             {
                 "accountId": None,

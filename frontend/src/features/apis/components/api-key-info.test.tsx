@@ -80,6 +80,7 @@ describe("ApiKeyInfo", () => {
 						totalTokens: 0,
 						cachedInputTokens: 0,
 						totalCostUsd: 0,
+						cacheHitRatio: null,
 					},
 				})}
 			/>,
@@ -97,15 +98,34 @@ describe("ApiKeyInfo", () => {
 						totalTokens: 50_000,
 						cachedInputTokens: 10_000,
 						totalCostUsd: 1.23,
+						cacheHitRatio: 0.2534,
 					},
 				})}
 			/>,
 		);
 
 		expect(screen.getByText(/50K tok/)).toBeInTheDocument();
-		expect(screen.getByText(/10K cached/)).toBeInTheDocument();
+		expect(screen.getByText("10K cached (25.3% hit)")).toBeInTheDocument();
 		expect(screen.getByText(/150 req/)).toBeInTheDocument();
 		expect(screen.getByText(/\$1.23/)).toBeInTheDocument();
+	});
+
+	it("shows no hit rate when the server reports none", () => {
+		render(
+			<ApiKeyInfo
+				apiKey={createApiKey({
+					usageSummary: {
+						requestCount: 3,
+						totalTokens: 900,
+						cachedInputTokens: 0,
+						totalCostUsd: 0.01,
+						cacheHitRatio: null,
+					},
+				})}
+			/>,
+		);
+
+		expect(screen.getByText("0 cached")).toBeInTheDocument();
 	});
 
 	it("shows an empty limits state when no limits are configured", () => {

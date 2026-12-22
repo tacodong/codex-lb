@@ -372,6 +372,7 @@ class ApiKeyUsageSummaryData:
     total_tokens: int
     cached_input_tokens: int
     total_cost_usd: float
+    cache_hit_ratio: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1343,6 +1344,7 @@ class ApiKeysService:
             total_cost_usd=data.total_cost_usd,
             total_requests=data.total_requests,
             cached_input_tokens=data.cached_input_tokens,
+            cache_hit_ratio=data.cache_hit_ratio,
             account_costs=[
                 ApiKeyAccountCostData(
                     account_id=ac.account_id,
@@ -1383,6 +1385,7 @@ class ApiKeyUsage7DayData:
     total_cost_usd: float = 0.0
     total_requests: int = 0
     cached_input_tokens: int = 0
+    cache_hit_ratio: float | None = None
     account_costs: list[ApiKeyAccountCostData] = field(default_factory=list)
 
 
@@ -1941,6 +1944,7 @@ def _to_usage_summary_data(summary: ApiKeyUsageSummary | None) -> ApiKeyUsageSum
         total_tokens=summary.total_tokens,
         cached_input_tokens=summary.cached_input_tokens,
         total_cost_usd=summary.total_cost_usd,
+        cache_hit_ratio=summary.cache_hit_ratio,
     )
 
 
