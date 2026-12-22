@@ -39,18 +39,14 @@ async def test_keyed_http_generation_rejected_after_auth(async_client, app_insta
     assert (await async_client.post(path, json={}, headers=headers)).status_code != 403
 
 
-def test_exception_file_is_explicit_and_fails_closed(tmp_path, monkeypatch):
-    var = "CODEX_LB_HTTP_INFERENCE_EXCEPTIONS_FILE"
-    monkeypatch.delenv(var, raising=False)
-    assert load_http_exceptions() is None
+def test_exception_file_is_explicit_and_fails_closed(tmp_path):
     path = tmp_path / "policy.json"
-    monkeypatch.setenv(var, str(path))
     with pytest.raises(FileNotFoundError):
-        load_http_exceptions()
+        load_http_exceptions(path)
     row = {"key_id": str(uuid4()), "routes": ["chat"], "reason": "HTTP adapter"}
     for invalid in [{}, [row, row], [dict(row, routes=["*"])], [dict(row, key_id="*")], [dict(row, reason="")]]:
         path.write_text(json.dumps(invalid))
         with pytest.raises(ValueError):
-            load_http_exceptions()
+            load_http_exceptions(path)
     path.write_text(json.dumps([row]))
-    assert load_http_exceptions() == {row["key_id"]: frozenset({"chat"})}
+    assert load_http_exceptions(path) == {row["key_id"]: frozenset({"chat"})}

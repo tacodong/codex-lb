@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -29,11 +28,8 @@ class _ExceptionRule(BaseModel):
     reason: str = Field(min_length=1)
 
 
-def load_http_exceptions() -> HttpExceptions | None:
-    path = os.getenv("CODEX_LB_HTTP_INFERENCE_EXCEPTIONS_FILE")
-    if path is None:
-        return None
-    rules = TypeAdapter(list[_ExceptionRule]).validate_json(Path(path).read_bytes())
+def load_http_exceptions(path: Path) -> HttpExceptions:
+    rules = TypeAdapter(list[_ExceptionRule]).validate_json(path.read_bytes())
     result = {str(row.key_id): row.routes for row in rules}
     if len(result) != len(rules):
         raise ValueError("Duplicate HTTP exception")
