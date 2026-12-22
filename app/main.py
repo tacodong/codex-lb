@@ -26,6 +26,7 @@ from starlette.staticfiles import StaticFiles
 from app.core.audit.service import drain_audit_log_tasks
 from app.core.auth.dashboard_users_cache import get_dashboard_users_cache
 from app.core.auth.guardian import build_auth_guardian_scheduler
+from app.core.auth.inference_transport import load_http_exceptions
 from app.core.auth.providers.registry import get_auth_provider_registry
 from app.core.balancer import configure_replica_salt
 from app.core.bootstrap import ensure_auto_bootstrap_token, log_bootstrap_token
@@ -1028,6 +1029,7 @@ def create_app(*, sqlite_serving_replica: bool = False, proxy_api_keys_required:
     )
     app.state.sqlite_serving_replica = sqlite_serving_replica
     app.state.proxy_api_keys_required = proxy_api_keys_required
+    app.state.http_inference_exceptions = load_http_exceptions()
     if settings.otel_enabled:
         from app.core.tracing.otel import init_tracing
 
