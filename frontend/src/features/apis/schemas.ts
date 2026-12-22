@@ -24,6 +24,7 @@ export const ApiKeyUsage7DayResponseSchema = z.object({
   totalCostUsd: z.number(),
   totalRequests: z.number().int(),
   cachedInputTokens: z.number().int(),
+  cacheHitRatio: z.number().nullable().default(null),
   accountCosts: z.array(ApiKeyAccountCostSchema).default([]),
 });
 

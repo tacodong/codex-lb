@@ -75,6 +75,7 @@ class ApiKeyUsageSummary:
     total_tokens: int
     cached_input_tokens: int
     total_cost_usd: float
+    cache_hit_ratio: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +91,7 @@ class ApiKeyUsageTotals:
     total_tokens: int
     cached_input_tokens: int
     total_cost_usd: float
+    cache_hit_ratio: float | None = None
     account_costs: list["ApiKeyAccountCost"] = field(default_factory=list)
 
 
@@ -299,6 +301,7 @@ class ApiKeysRepository:
                 total_tokens=input_total + output_total,
                 cached_input_tokens=cached_total,
                 total_cost_usd=round(float(total_cost_usd), 6),
+                cache_hit_ratio=_cache_hit_ratio(cached_total, input_total),
             )
         return summaries
 
@@ -1169,8 +1172,20 @@ class ApiKeysRepository:
             total_tokens=input_sum + output_sum,
             cached_input_tokens=cached_sum,
             total_cost_usd=round(float(row.total_cost_usd or 0.0), 6),
+            cache_hit_ratio=_cache_hit_ratio(cached_sum, input_sum),
             account_costs=self._build_account_costs(rows),
         )
+
+
+def _cache_hit_ratio(cached_input_tokens: int, input_tokens: int) -> float | None:
+    """Share of input tokens served from the upstream prompt cache.
+
+    ``None`` when nothing was cached: the stored totals cannot tell a real miss
+    from a provider that never reported a cached count.
+    """
+    if input_tokens <= 0 or cached_input_tokens <= 0:
+        return None
+    return round(cached_input_tokens / input_tokens, 4)
 
 
 def _compute_increment(limit: ApiKeyLimit, input_tokens: int, output_tokens: int, cost_microdollars: int) -> int:

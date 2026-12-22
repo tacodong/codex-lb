@@ -166,6 +166,7 @@ describe("apis page integration", () => {
 							totalTokens: 12_000,
 							cachedInputTokens: 3_000,
 							totalCostUsd: 0.42,
+							cacheHitRatio: null,
 						},
 					}),
 				]),

@@ -47,6 +47,31 @@ describe("ApiKeyTable", () => {
     expect(within(secondRow).getByText("No Limit")).toBeInTheDocument();
   });
 
+  it("shows each key's cache hit rate, and only the count when it is unknown", () => {
+    const usage = { requestCount: 300, totalTokens: 80_000, totalCostUsd: 2.5 };
+    renderWithProviders(
+      <ApiKeyTable
+        keys={[
+          createApiKey({
+            id: "key_cached",
+            usageSummary: { ...usage, cachedInputTokens: 57_000, cacheHitRatio: 0.9532 },
+          }),
+          createApiKey({
+            id: "key_uncached",
+            usageSummary: { ...usage, cachedInputTokens: 0, cacheHitRatio: null },
+          }),
+        ]}
+        busy={false}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onRegenerate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("80K tok | 57K cached (95.3% hit) | 300 req | $2.50")).toBeInTheDocument();
+    expect(screen.getByText("80K tok | 0 cached | 300 req | $2.50")).toBeInTheDocument();
+  });
+
   it("renders traffic class labels in the traffic column", () => {
     const keys = [
       createApiKey({ id: "foreground-key", trafficClass: "foreground" }),

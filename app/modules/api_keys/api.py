@@ -87,6 +87,7 @@ def _to_response(row: ApiKeyData) -> ApiKeyResponse:
                 total_tokens=row.usage_summary.total_tokens,
                 cached_input_tokens=row.usage_summary.cached_input_tokens,
                 total_cost_usd=row.usage_summary.total_cost_usd,
+                cache_hit_ratio=row.usage_summary.cache_hit_ratio,
             )
             if row.usage_summary is not None
             else None
@@ -332,6 +333,7 @@ async def get_api_key_usage_7d(
         total_cost_usd=result.total_cost_usd,
         total_requests=result.total_requests,
         cached_input_tokens=result.cached_input_tokens,
+        cache_hit_ratio=result.cache_hit_ratio,
         account_costs=[
             ApiKeyAccountCostResponse(
                 account_id=ac.account_id,

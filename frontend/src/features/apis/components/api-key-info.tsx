@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { formatCachedTokens } from "@/features/api-keys/cached-tokens";
 import type { ApiKey, LimitType } from "@/features/api-keys/schemas";
 import { useDateDisplayFormatStore, type DateDisplayFormat } from "@/hooks/use-date-format";
 import { cn } from "@/lib/utils";
@@ -113,7 +114,7 @@ export function ApiKeyInfo({
 								</span>
 								<span className="mx-1 text-muted-foreground/40">|</span>
 								<span className="font-medium">
-									{t("common.units.cachedShort", { count: formatCompactNumber(usage.cachedInputTokens) })}
+									{formatCachedTokens(usage.cachedInputTokens, usage.cacheHitRatio, t)}
 								</span>
 								<span className="mx-1 text-muted-foreground/40">|</span>
 								<span className="font-medium">

@@ -73,6 +73,7 @@ class ApiKeyUsageSummaryResponse(DashboardModel):
     total_tokens: int
     cached_input_tokens: int
     total_cost_usd: float
+    cache_hit_ratio: float | None = None
 
 
 class ApiKeyResponse(DashboardModel):
@@ -132,4 +133,5 @@ class ApiKeyUsage7DayResponse(DashboardModel):
     total_cost_usd: float = 0
     total_requests: int = 0
     cached_input_tokens: int = 0
+    cache_hit_ratio: float | None = None
     account_costs: list[ApiKeyAccountCostResponse] = Field(default_factory=list)

@@ -20,6 +20,7 @@ describe("ApiKeysOverview", () => {
               totalTokens: 80_000,
               cachedInputTokens: 12_000,
               totalCostUsd: 2.5,
+              cacheHitRatio: null,
             },
           }),
           createApiKey({
@@ -32,6 +33,7 @@ describe("ApiKeysOverview", () => {
               totalTokens: 20_000,
               cachedInputTokens: 2_000,
               totalCostUsd: 1.0,
+              cacheHitRatio: null,
             },
           }),
         ]}
