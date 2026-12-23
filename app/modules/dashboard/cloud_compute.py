@@ -96,12 +96,17 @@ async def read_cloud_status(session: AsyncSession) -> CloudStatus:
             await scope.rollback()
         if row is not None:
             age = datetime.now(UTC) - row.checked
-            return CloudStatus(
+            snapshot = CloudStatus(
                 status="current" if timedelta() <= age < timedelta(minutes=2) else "stale",
                 checked=row.checked,
                 accounts=row.accounts,
                 jobs=row.jobs,
             )
+            for job in snapshot.jobs:
+                if job.workload == "agent-task":
+                    job.thread = None
+                    job.receipt = None
+            return snapshot
     except (SQLAlchemyError, ValidationError, TypeError):
         # Never pass database errors or unvalidated payloads to the client.
         pass

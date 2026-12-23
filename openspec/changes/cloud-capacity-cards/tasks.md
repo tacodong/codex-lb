@@ -1,0 +1,2 @@
+- [x] Show capacity independent of preset counts and omit the account-level list.
+- [x] Verify the page with long template lists and general jobs.

@@ -143,10 +143,13 @@ async def test_retired_runner_keeps_capacity_readable():
     session.get_bind.return_value.dialect.name = "postgresql"
     session.scalar = AsyncMock(return_value=True)
     result = MagicMock(one_or_none=lambda: row)
-    session.execute = AsyncMock(side_effect=[None, result, None, result])
+    session.execute = AsyncMock(side_effect=[None, result, None, result, None, result])
     snapshot = await read_cloud_status(session)
     assert snapshot.status == "current"
     assert snapshot.jobs[0].state == "retired"
     assert snapshot.accounts[0].alias == "build"
+    job.update(workload="agent-task", thread="01234567-1234-4234-8234-012345678901", state="reported")
+    private = await read_cloud_status(session)
+    assert private.jobs[0].thread is None
     job["state"] = "unexpected"
     assert (await read_cloud_status(session)).status == "unavailable"

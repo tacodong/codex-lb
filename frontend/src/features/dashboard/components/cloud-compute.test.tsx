@@ -64,3 +64,16 @@ it("cancels a pending approval and clears the private prompt", async () => {
   expect(actions).toEqual(["connect", "cancel", "cancel"]);
   expect(screen.queryByText("TEST-ONLY")).toBeNull();
 });
+
+it("shows usable slots independently of the template catalog", async () => {
+  server.use(http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({
+    status: "current", checked: null, jobs: [],
+    accounts: [[], ["repo-specific-test"]].map((workloads, index) => ({
+      alias: "seat-" + index, workspace: "team", plan: "team", slots: 2, busy: index,
+      state: "ready", qualified: true, workloads, windows: [],
+    })),
+  })));
+  renderWithProviders(<CloudCompute />);
+  expect(await screen.findByText(/3 available slots/)).toBeVisible();
+  expect(screen.queryByText(/repo-specific-test|Eligible for/)).toBeNull();
+});
