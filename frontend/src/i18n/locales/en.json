@@ -974,6 +974,7 @@
   "modelSources.validation.nameRequired": "Name is required",
   "nav.dashboard": "Dashboard",
   "nav.reports": "Reports",
+  "nav.cloudCompute": "Cloud Compute",
   "nav.accounts": "Accounts",
   "nav.automations": "Automations",
   "nav.apis": "APIs",

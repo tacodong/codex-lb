@@ -26,6 +26,9 @@ import { useTimeFormatStore } from "@/hooks/use-time-format";
 const DashboardPage = lazy(() =>
   import("@/features/dashboard/components/dashboard-page").then((m) => ({ default: m.DashboardPage })),
 );
+const CloudCompute = lazy(() =>
+  import("@/features/dashboard/components/cloud-compute").then((m) => ({ default: m.CloudCompute })),
+);
 const ReportsPage = lazy(() =>
   import("@/features/reports/components/reports-page").then((m) => ({ default: m.ReportsPage })),
 );
@@ -114,6 +117,7 @@ export default function App() {
             <Route path="/login" element={<Navigate to="/dashboard" replace />} />
             <Route element={<RouteGuard />}>
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/cloud-compute" element={<CloudCompute />} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/accounts" element={<AccountsPage />} />
               <Route path="/automations" element={<AutomationsPage />} />

@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Cloud } from "lucide-react";
+import { useState } from "react";
 import { z } from "zod";
 
+import { Button } from "@/components/ui/button";
+import { useAuthStore } from "@/features/auth/hooks/use-auth";
+import { usePrivacyStore } from "@/hooks/use-privacy";
+import { CloudConnect, type Target } from "./cloud-connect";
 import { get } from "@/lib/api-client";
 
 const snapshot = z.object({
@@ -9,6 +13,8 @@ const snapshot = z.object({
   checked: z.string().nullable(),
   accounts: z.array(z.object({
     alias: z.string(), workspace: z.string(), plan: z.string(), state: z.string(),
+    enrollment: z.enum(["connect", "reconnect", "held"]).nullish(),
+    qualified: z.boolean().nullish(), accountLabel: z.string().nullish(), workspaceLabel: z.string().nullish(),
     slots: z.number(), busy: z.number(), workloads: z.array(z.string()),
     windows: z.array(z.object({
       minutes: z.number().nullable(), remaining: z.number(), reset: z.string().nullable(),
@@ -26,44 +32,68 @@ const snapshot = z.object({
 const localTime = (value: string) => new Date(value).toLocaleString();
 
 export function CloudCompute() {
-  const { data, isError } = useQuery({
+  const userId = useAuthStore((state) => state.user?.id);
+  return <CloudPage key={userId} />;
+}
+
+function CloudPage() {
+  const [target, setTarget] = useState<Target>();
+  const blurred = usePrivacyStore((s) => s.blurred);
+  const { data, isError, refetch } = useQuery({
     queryKey: ["dashboard", "cloud-compute"],
     queryFn: () => get("/api/dashboard/cloud-compute", snapshot),
     refetchInterval: (query) => query.state.data?.status === "disabled" ? false : 30000,
     retry: false,
   });
-  if (!isError && (!data || data.status === "disabled")) return null;
+  if (!isError && !data) return <p role="status">Loading Cloud Compute…</p>;
+  if (data?.status === "disabled") return <p>Cloud Compute is disabled on this server.</p>;
   const unavailable = !data || isError || data.status === "unavailable";
+  const ready = data?.accounts.filter((s) => s.state === "ready" && s.qualified !== false && s.workloads.length) ?? [];
   return (
-    <details className="rounded-xl border bg-card p-4">
-      <summary className="cursor-pointer text-sm font-semibold">
-        <Cloud className="mx-2 inline size-4" aria-hidden />
-        Cloud compute
-        <span className="ml-3 font-normal text-muted-foreground">
+    <section className="space-y-5">
+      {target && <CloudConnect target={target} onClose={() => setTarget(undefined)} onRegistered={refetch} />}
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Cloud Compute</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
           {unavailable ? "Status unavailable" : data.status === "stale" ? "Last known status" :
-            `${data.jobs.filter((j) => j.state === "running").length} running · ${data.jobs.filter((j) => j.state === "queued").length} queued`}
-        </span>
-      </summary>
+            `${ready.reduce((sum, s) => sum + Math.max(0, s.slots - s.busy), 0)} available slots · ${data.jobs.filter((j) => j.state === "running").length} running · ${data.jobs.filter((j) => j.state === "queued").length} queued`}
+        </p>
+      </header>
       {unavailable ? <p role="alert">Cloud dispatcher status is unavailable.</p> : (
-        <div className="mt-4 space-y-4 text-sm">
+        <div className="space-y-4 text-sm">
           {data.checked && <p className="text-xs text-muted-foreground">Capacity checked {localTime(data.checked)}</p>}
+          <h2 className="text-lg font-semibold">Accounts</h2>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {data.accounts.map((seat) => (
-              <div className="space-y-1 rounded-lg border p-3" key={seat.alias}>
-                <strong>{seat.alias}</strong> · {seat.workspace}
+              <div className="space-y-2 rounded-xl border bg-card p-4" key={seat.alias}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 break-words">
+                    <strong className={blurred ? "privacy-blur" : undefined}>{seat.accountLabel || seat.alias}</strong>
+                    <p className={blurred ? "privacy-blur" : "text-xs text-muted-foreground"}>{seat.workspaceLabel || seat.workspace}</p>
+                  </div>
+                  {data.status === "current" && seat.enrollment && seat.enrollment !== "held" && !seat.busy &&
+                    <Button size="sm" variant={seat.enrollment === "connect" ? "default" : "outline"}
+                      onClick={() => setTarget({
+                        action: seat.enrollment === "connect" ? "connect" : "reconnect",
+                        alias: seat.alias, workspace: seat.workspace,
+                        label: `${seat.accountLabel || seat.alias} · ${seat.workspaceLabel || seat.workspace}`,
+                      })}>{seat.enrollment === "connect" ? "Connect" : "Reconnect"}</Button>}
+                </div>
                 <p>{seat.plan === "self_serve_business_prolite" ? "Business Premium" : seat.plan === "team" ? "Business" : seat.plan}</p>
-                <p>{seat.state} · {seat.busy}/{seat.slots} slots reserved</p>
+                <p>{seat.enrollment === "connect" ? "Awaiting sign-in" : seat.enrollment === "held" ? "Check LB eligibility" :
+                  seat.qualified === false ? `Qualification pending · ${seat.state}` : `${seat.state} · ${seat.busy}/${seat.slots} slots reserved`}</p>
                 {seat.windows.map((w, i) => (
                   <p key={i} className="text-xs text-muted-foreground">
                     {w.minutes === 10080 ? "Weekly" : w.minutes ? `${w.minutes / 60}h` : "Quota"} · {w.remaining}% left
                     {w.reset && ` · resets ${localTime(w.reset)}`}
                   </p>
                 ))}
-                <p className="break-words">Eligible for {seat.workloads.join(", ") || "no workloads"}</p>
+                {seat.qualified !== false && <p className="break-words text-xs text-muted-foreground">Eligible for {seat.workloads.join(", ") || "no workloads"}</p>}
               </div>
             ))}
           </div>
-          <div className="overflow-x-auto">
+          <h2 className="text-lg font-semibold">Jobs</h2>
+          <div className="overflow-x-auto rounded-xl border bg-card p-4">
             <table className="w-full text-left text-xs">
               <caption className="pb-2 text-left font-semibold">Workloads · up to 500 active and recent jobs</caption>
               <thead><tr>{["Request", "Workload", "Seat", "Commit", "Submitted", "Status", "Result"].map((h) =>
@@ -82,6 +112,6 @@ export function CloudCompute() {
           </div>
         </div>
       )}
-    </details>
+    </section>
   );
 }

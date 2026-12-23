@@ -327,6 +327,9 @@ describe("AppHeader", () => {
 
       renderHeader();
 
+      const cloud = screen.queryByRole("link", { name: "Cloud Compute" });
+      if (_label === "operator") expect(cloud).toHaveAttribute("href", "/cloud-compute");
+      else expect(cloud).toBeNull();
       for (const name of [/Dashboard/i, /Reports/i, /Accounts/i, /APIs/i, /Settings/i]) {
         expect(screen.getByRole("link", { name })).toBeInTheDocument();
       }

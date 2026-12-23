@@ -9,6 +9,7 @@ export type NavItem = { to: string; labelKey: string; requires: Permission };
 export const CORE_NAV_ITEMS = [
   { to: "/dashboard", labelKey: "nav.dashboard", requires: "dashboard:read" },
   { to: "/reports", labelKey: "nav.reports", requires: "dashboard:read" },
+  { to: "/cloud-compute", labelKey: "nav.cloudCompute", requires: "accounts:write" },
   { to: "/accounts", labelKey: "nav.accounts", requires: "accounts:read" },
   { to: "/apis", labelKey: "nav.apis", requires: "dashboard:read" },
   { to: "/settings", labelKey: "nav.settings", requires: "dashboard:read" },

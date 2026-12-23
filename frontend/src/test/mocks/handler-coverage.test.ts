@@ -28,6 +28,7 @@ const EXPECTED_ENDPOINTS = [
 	// dashboard
 	"GET /api/dashboard/overview",
   "GET /api/dashboard/cloud-compute",
+	"POST /api/dashboard/cloud-compute/enrollment",
 	"GET /api/dashboard/projections",
 	"GET /api/request-logs",
 	"GET /api/request-logs/options",

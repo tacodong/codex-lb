@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, ValidationError
-from sqlalchemy import text
+from pydantic import AwareDatetime, Field, PrivateAttr, ValidationError, computed_field
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Account
 from app.modules.shared.schemas import DashboardModel
 
 Alias = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
@@ -25,6 +28,21 @@ class Window(DashboardModel):
 
 class Seat(DashboardModel):
     alias: Alias
+    identity: Alias | None = Field(default=None, exclude=True)
+    enrollment: Literal["connect", "reconnect", "held"] | None = None
+    qualified: bool | None = None
+    _labels: tuple[str, str | None] | None = PrivateAttr(default=None)
+
+    @computed_field
+    @property
+    def account_label(self) -> str | None:
+        return self._labels[0] if self._labels else None
+
+    @computed_field
+    @property
+    def workspace_label(self) -> str | None:
+        return self._labels[1] if self._labels else None
+
     workspace: Alias
     plan: str = Field(pattern=r"^[a-z0-9_-]{1,64}$")
     slots: int = Field(gt=0)
@@ -88,3 +106,24 @@ async def read_cloud_status(session: AsyncSession) -> CloudStatus:
         # Never pass database errors or unvalidated payloads to the client.
         pass
     return CloudStatus(status="unavailable")
+
+
+async def label_accounts(session: AsyncSession, snapshot: CloudStatus) -> None:
+    """Resolve opaque seats using account metadata only after leaving the reader role."""
+    if not any(seat.identity for seat in snapshot.accounts):
+        return
+    rows = await session.execute(
+        select(
+            Account.chatgpt_user_id, Account.chatgpt_account_id, Account.alias, Account.email, Account.workspace_label
+        )
+    )
+    labels: dict[str, tuple[str, str | None] | None] = {}
+    for user, workspace, alias, email, label in rows:
+        if user and workspace:
+            digest = hashlib.sha256(json.dumps([user, workspace]).encode()).hexdigest()
+            key = "lb-" + digest[:12]
+            labels[key] = None if key in labels else (alias or email, label)
+    for seat in snapshot.accounts:
+        match = labels.get(seat.identity or "")
+        if match:
+            seat._labels = match

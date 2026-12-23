@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.core.auth.dashboard_access import DashboardPrincipal, Permission
 from app.core.auth.dependencies import (
@@ -11,7 +11,8 @@ from app.core.auth.dependencies import (
 from app.core.openai.model_registry import get_model_registry, is_public_model
 from app.db.session import detach_session_objects, get_background_session
 from app.dependencies import DashboardContext, get_dashboard_context
-from app.modules.dashboard.cloud_compute import CloudStatus, read_cloud_status
+from app.modules.dashboard.cloud_compute import CloudStatus, label_accounts, read_cloud_status
+from app.modules.dashboard.cloud_enrollment import Follow, Progress, Start, exchange
 from app.modules.dashboard.schemas import (
     DashboardOverviewResponse,
     DashboardOverviewTimeframeKey,
@@ -112,5 +113,25 @@ async def list_models() -> dict:
     response_model=CloudStatus,
     dependencies=[Depends(require_dashboard_permission(Permission.ACCOUNTS_WRITE))],
 )
-async def cloud_compute(context: DashboardContext = Depends(get_dashboard_context)) -> CloudStatus:
-    return await read_cloud_status(context.session)
+async def cloud_compute(
+    context: DashboardContext = Depends(get_dashboard_context),
+    principal: DashboardPrincipal = Depends(validate_dashboard_session),
+) -> CloudStatus:
+    snapshot = await read_cloud_status(context.session)
+    if principal.has(Permission.ACCOUNTS_READ):
+        await label_accounts(context.session, snapshot)
+    return snapshot
+
+
+@router.post(
+    "/dashboard/cloud-compute/enrollment",
+    response_model=Progress,
+    response_model_exclude_none=True,
+)
+async def cloud_enrollment(
+    operation: Start | Follow,
+    response: Response,
+    principal: DashboardPrincipal = Depends(require_dashboard_permission(Permission.ACCOUNTS_WRITE)),
+) -> Progress:
+    response.headers["Cache-Control"] = "no-store"
+    return await exchange(operation, principal)

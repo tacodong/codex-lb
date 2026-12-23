@@ -107,7 +107,7 @@ export function AppHeader({
         </Link>
 
         {/* Desktop nav pills */}
-        <nav className="hidden items-center rounded-lg border border-border/50 bg-muted/40 p-0.5 sm:flex">
+        <nav className="hidden items-center rounded-lg border border-border/50 bg-muted/40 p-0.5 lg:flex">
           {coreNavItems.map((item) => (
             <NavLink
               key={item.to}
