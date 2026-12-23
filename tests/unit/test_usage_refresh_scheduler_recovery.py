@@ -1691,9 +1691,11 @@ def _weekly_block(
     return before, after
 
 
+@pytest.mark.parametrize("baseline_minutes", [10_080, None])
 @pytest.mark.asyncio
 async def test_reconcile_recovers_paid_account_after_confirmed_weekly_reset(
     monkeypatch: pytest.MonkeyPatch,
+    baseline_minutes: int | None,
 ) -> None:
     """Upstream rolled the weekly window early; the stale deadline must not bench the account.
 
@@ -1717,12 +1719,20 @@ async def test_reconcile_recovers_paid_account_after_confirmed_weekly_reset(
         blocked_at=blocked_at,
     )
     before, after = _weekly_block(account.id, now=now, weekly_reset_at=weekly_reset_at)
+    before.window_minutes = baseline_minutes
+    usage_repo = StubHistoryUsageRepository(history={"primary": [before, after]})
+    evidence = await refresh_scheduler_module._resolve_reset_evidence(
+        accounts=[account],
+        usage_repo=cast(Any, usage_repo),
+        before_monthly={},
+        after_monthly={},
+    )
 
     recovered = await refresh_scheduler_module.reconcile_recoverable_account_statuses(
         accounts_repo=StubAccountsRepository([account]),
         usage_repo=StubUsageRepository(primary={account.id: after}),
         accounts=[account],
-        reset_evidence={account.id: _reset_evidence(before, after)},
+        reset_evidence=evidence.recovery,
     )
 
     assert recovered == 1

@@ -64,6 +64,12 @@ def _recovery_window(entry: UsageHistory) -> str:
     return slot
 
 
+def _matches_recovery_window(baseline: UsageHistory, entry: UsageHistory) -> bool:
+    if baseline.window_minutes is None or entry.window_minutes is None:
+        return _normalized_usage_window(baseline) == _normalized_usage_window(entry)
+    return _recovery_window(baseline) == _recovery_window(entry)
+
+
 @dataclass(frozen=True, slots=True)
 class _ResolvedResetEvidence:
     """The two independent uses of a reset transition, kept apart on purpose.
@@ -555,7 +561,7 @@ def _confirmed_window_reset_recovery(
     window = evidence.window
     slot_changed = _normalized_usage_window(after) != window
     recovery_window = _recovery_window(baseline)
-    if any(_recovery_window(entry) != recovery_window for entry in (before, after)):
+    if any(not _matches_recovery_window(baseline, entry) for entry in (before, after)):
         return False
     if slot_changed:
         if recovery_window != "weekly":
@@ -712,7 +718,7 @@ def _latest_confirmed_reset_transition_from(
     for index in range(baseline_index, len(history) - 1):
         before = history[index]
         after = history[index + 1]
-        if _recovery_window(before) != recovery_window or _recovery_window(after) != recovery_window:
+        if not (_matches_recovery_window(baseline_entry, before) and _matches_recovery_window(baseline_entry, after)):
             continue
         if usage_reset_confirmed(before=before, after=after, allow_weekly_slot_change=recovery_window == "weekly"):
             latest_transition = _ResetEvidence(
