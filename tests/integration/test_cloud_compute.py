@@ -115,3 +115,38 @@ async def test_cloud_labels_are_derived_only_from_unambiguous_lb_metadata():
     wire = seat.model_dump(by_alias=True)
     assert wire["accountLabel"] == "Example" and wire["workspaceLabel"] == "Test workspace"
     assert "identity" not in wire and "email" not in wire
+
+
+async def test_retired_runner_keeps_capacity_readable():
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.modules.dashboard.cloud_compute import read_cloud_status
+
+    now = datetime.now(UTC)
+    job = dict(
+        id="runner-1",
+        workload="ci",
+        revision="a" * 40,
+        seat="build",
+        state="retired",
+        thread=None,
+        created=now,
+        started=now,
+        finished=now,
+        receipt=None,
+    )
+    seat = dict(alias="build", workspace="team", plan="team", slots=1, busy=0, state="ready", workloads=["ci"])
+    row = SimpleNamespace(checked=now, accounts=[seat], jobs=[job])
+    session = MagicMock()
+    session.get_bind.return_value.dialect.name = "postgresql"
+    session.scalar = AsyncMock(return_value=True)
+    result = MagicMock(one_or_none=lambda: row)
+    session.execute = AsyncMock(side_effect=[None, result, None, result])
+    snapshot = await read_cloud_status(session)
+    assert snapshot.status == "current"
+    assert snapshot.jobs[0].state == "retired"
+    assert snapshot.accounts[0].alias == "build"
+    job["state"] = "unexpected"
+    assert (await read_cloud_status(session)).status == "unavailable"

@@ -1,0 +1,2 @@
+- [x] Accept retired jobs alongside existing job states.
+- [x] Exercise the snapshot read with a retired job and reject unknown states.

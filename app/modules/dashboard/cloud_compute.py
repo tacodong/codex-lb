@@ -65,7 +65,7 @@ class Job(DashboardModel):
     workload: Alias
     revision: str = Field(pattern="^[0-9a-f]{40}$")
     seat: Alias | None
-    state: Literal["queued", "running", "blocked", "unknown", "reported", "verified", "failed", "cancelled"]
+    state: Literal["queued", "running", "blocked", "unknown", "reported", "verified", "failed", "cancelled", "retired"]
     thread: UUID | None
     created: AwareDatetime
     started: AwareDatetime | None
