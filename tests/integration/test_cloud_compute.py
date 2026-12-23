@@ -101,20 +101,36 @@ async def test_cloud_labels_are_derived_only_from_unambiguous_lb_metadata():
             "workloads": [],
             "state": "ready",
             "accountLabel": "untrusted",
+            "reauthAccountId": "spoof",
+            "lbStatus": "reauth_required",
         }
     )
     snapshot = CloudStatus(status="current", accounts=[seat])
-    row = ("test-user", "test-workspace", "Example", "test@example.invalid", "Test workspace")
-    assert seat.account_label is None
+    from app.db.models import AccountStatus
+
+    row = (
+        "test-user",
+        "test-workspace",
+        "Example",
+        "test@example.invalid",
+        "Test workspace",
+        "chosen",
+        AccountStatus.REAUTH_REQUIRED,
+    )
+    assert seat.account_label is None and seat.reauth_account_id is None and seat.lb_status is None
     session = AsyncMock()
     session.execute.return_value = [row, row]
     await label_accounts(session, snapshot)
-    assert seat.account_label is None
+    assert seat.account_label is None and seat.reauth_account_id is None and seat.lb_status is None
     session.execute.return_value = [row]
     await label_accounts(session, snapshot)
     wire = seat.model_dump(by_alias=True)
     assert wire["accountLabel"] == "Example" and wire["workspaceLabel"] == "Test workspace"
     assert "identity" not in wire and "email" not in wire
+    assert wire["lbStatus"] == "reauth_required" and wire["reauthAccountId"] == "chosen"
+    session.execute.return_value = [(*row[:-1], AccountStatus.RATE_LIMITED)]
+    await label_accounts(session, snapshot)
+    assert seat.reauth_account_id is None and seat.lb_status == AccountStatus.RATE_LIMITED
 
 
 async def test_retired_runner_keeps_capacity_readable():

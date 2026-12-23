@@ -77,3 +77,38 @@ it("shows usable slots independently of the template catalog", async () => {
   expect(await screen.findByText(/3 available slots/)).toBeVisible();
   expect(screen.queryByText(/repo-specific-test|Eligible for/)).toBeNull();
 });
+
+it("links only re-auth accounts and suppresses outdated Connect actions", async () => {
+  const seat = { workspace: "team", plan: "team", slots: 2, busy: 0, state: "ready",
+    enrollment: "connect", qualified: false, windows: [], lbStatus: "reauth_required" };
+  server.use(http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({
+    status: "current", checked: null, jobs: [], accounts: [
+      { ...seat, alias: "one", accountLabel: "Example", reauthAccountId: "one+two&three" },
+      { ...seat, alias: "two", workspace: "other", accountLabel: "Example", reauthAccountId: "second" },
+      { ...seat, alias: "three", enrollment: "held", lbStatus: "rate_limited" },
+    ],
+  })));
+  renderWithProviders(<CloudCompute />);
+  const banner = await screen.findByRole("alert");
+  expect(banner.querySelectorAll("a")).toHaveLength(2);
+  expect(screen.getByRole("link", { name: "Example · team" })).toHaveAttribute("href", "/accounts?selected=one%2Btwo%26three");
+  expect(screen.getByRole("link", { name: "Example · other" })).toHaveAttribute("href", "/accounts?selected=second");
+  expect(screen.getAllByText("Re-auth required")).toHaveLength(2);
+  expect(screen.getByText(/Rate limited/)).toBeVisible();
+  expect(screen.queryByRole("button", {name: "Connect"})).toBeNull();
+});
+
+it("does not suggest re-authentication for quota or policy holds", async () => {
+  server.use(http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({
+    status: "current", checked: null, jobs: [],
+    accounts: ["rate_limited", "quota_exceeded", "paused", null].map((lbStatus, i) => ({
+      alias: "seat-" + i, workspace: "team", plan: "team", slots: 2, busy: 0, state: "limited",
+      enrollment: "held", windows: [], lbStatus,
+    })),
+  })));
+  renderWithProviders(<CloudCompute />);
+  expect(await screen.findByText(/Quota exhausted/)).toBeVisible();
+  expect(screen.getByText(/Paused in Accounts/)).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText("Re-auth required")).toBeNull();
+});

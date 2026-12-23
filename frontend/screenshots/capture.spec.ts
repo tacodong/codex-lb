@@ -393,11 +393,12 @@ test("cloud compute tab", async ({ page }) => {
   await interceptApi(page);
   await page.route("**/api/dashboard/cloud-compute", (route) => fulfill(route, {
     status: "current", checked: "2026-10-16T08:28:00Z",
-    accounts: ["alex", "sam", "lee"].map((alias, i) => ({
+    accounts: ["alex", "sam", "lee", "casey"].map((alias, i) => ({
       alias, accountLabel: alias + "@example.com", workspace: "Engineering", plan: i ? "team" : "self_serve_business_prolite",
       slots: 2, busy: i ? 0 : 1, state: i === 2 ? "unavailable" : "ready", workloads: i === 2 ? [] : ["linux-tests"],
-      enrollment: i === 2 ? "connect" : "reconnect", qualified: i !== 2,
-      windows: i === 2 ? [] : [{ minutes: 10080, remaining: i ? 61 : 83, reset: "2026-10-19T08:00:00Z" }],
+      enrollment: i === 3 ? "held" : i === 2 ? "connect" : "reconnect", qualified: i < 2,
+      lbStatus: i === 3 ? "reauth_required" : "active", reauthAccountId: i === 3 ? "casey" : null,
+      windows: i >= 2 ? [] : [{ minutes: 10080, remaining: i ? 61 : 83, reset: "2026-10-19T08:00:00Z" }],
     })),
     jobs: [{ id: "example-42", workload: "linux-tests", revision: "a".repeat(40), seat: "alex",
       state: "running", created: "2026-10-16T08:27:00Z", receipt: null, thread: null }],
@@ -407,6 +408,7 @@ test("cloud compute tab", async ({ page }) => {
   await page.getByRole("link", { name: "Cloud Compute" }).click();
   await expect(page.getByText("example-42")).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert").getByRole("link", {name: /casey/})).toHaveAttribute("href", "/accounts?selected=casey");
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, "cloud-compute.jpg"), quality: 90 });
   await page.route("**/api/dashboard/cloud-compute/enrollment", (route) => {
     const action = route.request().postDataJSON().action;

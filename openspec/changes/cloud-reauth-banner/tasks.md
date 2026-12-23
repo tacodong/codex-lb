@@ -1,0 +1,2 @@
+- [x] Project current LB status for unambiguously matched, readable accounts.
+- [x] Test the banner, correct selection and quota-only cases.
