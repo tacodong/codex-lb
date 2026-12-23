@@ -13,7 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Account
+from app.db.models import Account, AccountStatus
 from app.modules.shared.schemas import DashboardModel
 
 Alias = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
@@ -31,7 +31,7 @@ class Seat(DashboardModel):
     identity: Alias | None = Field(default=None, exclude=True)
     enrollment: Literal["connect", "reconnect", "held"] | None = None
     qualified: bool | None = None
-    _labels: tuple[str, str | None] | None = PrivateAttr(default=None)
+    _labels: tuple[str, str | None, str, AccountStatus] | None = PrivateAttr(default=None)
 
     @computed_field
     @property
@@ -42,6 +42,16 @@ class Seat(DashboardModel):
     @property
     def workspace_label(self) -> str | None:
         return self._labels[1] if self._labels else None
+
+    @computed_field
+    @property
+    def lb_status(self) -> AccountStatus | None:
+        return self._labels[3] if self._labels else None
+
+    @computed_field
+    @property
+    def reauth_account_id(self) -> str | None:
+        return self._labels[2] if self._labels and self.lb_status == AccountStatus.REAUTH_REQUIRED else None
 
     workspace: Alias
     plan: str = Field(pattern=r"^[a-z0-9_-]{1,64}$")
@@ -119,16 +129,21 @@ async def label_accounts(session: AsyncSession, snapshot: CloudStatus) -> None:
         return
     rows = await session.execute(
         select(
-            Account.chatgpt_user_id, Account.chatgpt_account_id, Account.alias, Account.email, Account.workspace_label
+            Account.chatgpt_user_id,
+            Account.chatgpt_account_id,
+            Account.alias,
+            Account.email,
+            Account.workspace_label,
+            Account.id,
+            Account.status,
         )
     )
-    labels: dict[str, tuple[str, str | None] | None] = {}
-    for user, workspace, alias, email, label in rows:
+    labels: dict[str, tuple[str, str | None, str, AccountStatus] | None] = {}
+    for user, workspace, alias, email, label, account_id, status in rows:
         if user and workspace:
             digest = hashlib.sha256(json.dumps([user, workspace]).encode()).hexdigest()
             key = "lb-" + digest[:12]
-            labels[key] = None if key in labels else (alias or email, label)
+            labels[key] = None if key in labels else (alias or email, label, account_id, status)
     for seat in snapshot.accounts:
         match = labels.get(seat.identity or "")
-        if match:
-            seat._labels = match
+        seat._labels = match

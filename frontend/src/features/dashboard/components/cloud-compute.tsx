@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { z } from "zod";
 
+import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/features/auth/hooks/use-auth";
 import { usePrivacyStore } from "@/hooks/use-privacy";
@@ -13,6 +15,7 @@ const snapshot = z.object({
   checked: z.string().nullable(),
   accounts: z.array(z.object({
     alias: z.string(), workspace: z.string(), plan: z.string(), state: z.string(),
+    lbStatus: z.string().nullish(), reauthAccountId: z.string().nullish(),
     enrollment: z.enum(["connect", "reconnect", "held"]).nullish(),
     qualified: z.boolean().nullish(), accountLabel: z.string().nullish(), workspaceLabel: z.string().nullish(),
     slots: z.number(), busy: z.number(),
@@ -29,6 +32,20 @@ const snapshot = z.object({
   })),
 });
 
+type Seat = z.infer<typeof snapshot>["accounts"][number];
+
+function holdReason(seat: Seat) {
+  switch (seat.lbStatus) {
+    case "reauth_required": return "Re-authenticate in Accounts before connecting to Cloud Compute.";
+    case "rate_limited": return "Rate limited. Wait for the limit to reset.";
+    case "quota_exceeded": return "Quota exhausted. Wait for the quota to reset.";
+    case "paused": return "Paused in Accounts.";
+    case "deactivated": return "Deactivated in Accounts.";
+    default: return seat.enrollment === "held" ? "Waiting for Codex-LB eligibility." : null;
+  }
+}
+
+const accountPath = (id: string) => `/accounts?selected=${encodeURIComponent(id)}`;
 const localTime = (value: string) => new Date(value).toLocaleString();
 
 export function CloudCompute() {
@@ -48,7 +65,8 @@ function CloudPage() {
   if (!isError && !data) return <p role="status">Loading Cloud Compute…</p>;
   if (data?.status === "disabled") return <p>Cloud Compute is disabled on this server.</p>;
   const unavailable = !data || isError || data.status === "unavailable";
-  const ready = data?.accounts.filter((s) => s.state === "ready" && s.qualified !== false) ?? [];
+  const reauth = data?.accounts.filter((s) => s.lbStatus === "reauth_required" && s.reauthAccountId) ?? [];
+  const ready = data?.accounts.filter((s) => !holdReason(s) && s.state === "ready" && s.qualified !== false) ?? [];
   return (
     <section className="space-y-5">
       {target && <CloudConnect target={target} onClose={() => setTarget(undefined)} onRegistered={refetch} />}
@@ -62,6 +80,21 @@ function CloudPage() {
       {unavailable ? <p role="alert">Cloud dispatcher status is unavailable.</p> : (
         <div className="space-y-4 text-sm">
           {data.checked && <p className="text-xs text-muted-foreground">Capacity checked {localTime(data.checked)}</p>}
+          {reauth.length > 0 && (
+            <div role="alert" className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+              <p className="font-semibold">Codex-LB re-authentication required</p>
+              <p>Open the affected account, choose Re-authenticate, then return here to connect to Cloud Compute.</p>
+              <ul className="flex flex-wrap gap-x-5 gap-y-2">
+                {reauth.map((seat) => (
+                  <li key={seat.alias}>
+                    <Link className="break-all font-medium underline underline-offset-4" to={accountPath(seat.reauthAccountId!)}>
+                      <span className={blurred ? "privacy-blur" : undefined}>{seat.accountLabel || seat.alias} · {seat.workspaceLabel || seat.workspace}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <h2 className="text-lg font-semibold">Accounts</h2>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {data.accounts.map((seat) => (
@@ -71,7 +104,12 @@ function CloudPage() {
                     <strong className={blurred ? "privacy-blur" : undefined}>{seat.accountLabel || seat.alias}</strong>
                     <p className={blurred ? "privacy-blur" : "text-xs text-muted-foreground"}>{seat.workspaceLabel || seat.workspace}</p>
                   </div>
-                  {data.status === "current" && seat.enrollment && seat.enrollment !== "held" && !seat.busy &&
+                  {seat.lbStatus === "reauth_required" && seat.reauthAccountId && (
+                    <Link to={accountPath(seat.reauthAccountId)} className="underline-offset-4 hover:underline">
+                      <StatusBadge status="reauth" />
+                    </Link>
+                  )}
+                  {data.status === "current" && !holdReason(seat) && seat.enrollment && seat.enrollment !== "held" && !seat.busy &&
                     <Button size="sm" variant={seat.enrollment === "connect" ? "default" : "outline"}
                       onClick={() => setTarget({
                         action: seat.enrollment === "connect" ? "connect" : "reconnect",
@@ -80,8 +118,8 @@ function CloudPage() {
                       })}>{seat.enrollment === "connect" ? "Connect" : "Reconnect"}</Button>}
                 </div>
                 <p>{seat.plan === "self_serve_business_prolite" ? "Business Premium" : seat.plan === "team" ? "Business" : seat.plan}</p>
-                <p>{seat.enrollment === "connect" ? "Awaiting sign-in" : seat.enrollment === "held" ? "Check LB eligibility" :
-                  seat.qualified === false ? `Qualification pending · ${seat.state}` : `${seat.state} · ${seat.busy}/${seat.slots} slots reserved`}</p>
+                <p>{holdReason(seat) ?? (seat.enrollment === "connect" ? "Awaiting sign-in" :
+                  seat.qualified === false ? `Qualification pending · ${seat.state}` : `${seat.state} · ${seat.busy}/${seat.slots} slots reserved`)}</p>
                 {seat.windows.map((w, i) => (
                   <p key={i} className="text-xs text-muted-foreground">
                     {w.minutes === 10080 ? "Weekly" : w.minutes ? `${w.minutes / 60}h` : "Quota"} · {w.remaining}% left
