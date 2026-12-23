@@ -1780,6 +1780,7 @@ async def test_reconcile_weekly_reset_across_reporting_slots(
         after_monthly={},
     )
     if latest_used != after.used_percent:
+        assert after.reset_at is not None
         history[after_slot].append(
             _make_usage(
                 account.id,
