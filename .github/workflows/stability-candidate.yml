@@ -45,6 +45,12 @@ jobs:
           build-args: SOURCE_REVISION=${{ github.sha }}
           cache-from: type=gha,scope=codex-lb-stability
           cache-to: type=gha,mode=max,scope=codex-lb-stability
+      - name: Verify packaged weekly quota recovery source
+        run: |
+          set -o pipefail
+          for path in app/core/usage/refresh_scheduler.py app/modules/limit_warmup/service.py; do
+            docker run --rm --network none --entrypoint cat codex-lb-stability:ci "/app/$path" | cmp "$path" -
+          done
       - name: Require candidate security scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
