@@ -393,13 +393,13 @@ test("cloud compute tab", async ({ page }) => {
   await interceptApi(page);
   await page.route("**/api/dashboard/cloud-compute", (route) => fulfill(route, {
     status: "current", checked: "2026-10-16T08:28:00Z",
-    accounts: ["build", "review", "training"].map((alias, i) => ({
-      alias, workspace: "engineering", plan: i ? "team" : "self_serve_business_prolite",
+    accounts: ["alex", "sam", "lee"].map((alias, i) => ({
+      alias, accountLabel: alias + "@example.com", workspace: "Engineering", plan: i ? "team" : "self_serve_business_prolite",
       slots: 2, busy: i ? 0 : 1, state: i === 2 ? "unavailable" : "ready", workloads: i === 2 ? [] : ["linux-tests"],
       enrollment: i === 2 ? "connect" : "reconnect", qualified: i !== 2,
       windows: i === 2 ? [] : [{ minutes: 10080, remaining: i ? 61 : 83, reset: "2026-10-19T08:00:00Z" }],
     })),
-    jobs: [{ id: "example-42", workload: "linux-tests", revision: "a".repeat(40), seat: "build",
+    jobs: [{ id: "example-42", workload: "linux-tests", revision: "a".repeat(40), seat: "alex",
       state: "running", created: "2026-10-16T08:27:00Z", receipt: null, thread: null }],
   }));
   await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });

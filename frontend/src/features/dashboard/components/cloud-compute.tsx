@@ -15,7 +15,7 @@ const snapshot = z.object({
     alias: z.string(), workspace: z.string(), plan: z.string(), state: z.string(),
     enrollment: z.enum(["connect", "reconnect", "held"]).nullish(),
     qualified: z.boolean().nullish(), accountLabel: z.string().nullish(), workspaceLabel: z.string().nullish(),
-    slots: z.number(), busy: z.number(), workloads: z.array(z.string()),
+    slots: z.number(), busy: z.number(),
     windows: z.array(z.object({
       minutes: z.number().nullable(), remaining: z.number(), reset: z.string().nullable(),
     })),
@@ -48,7 +48,7 @@ function CloudPage() {
   if (!isError && !data) return <p role="status">Loading Cloud Compute…</p>;
   if (data?.status === "disabled") return <p>Cloud Compute is disabled on this server.</p>;
   const unavailable = !data || isError || data.status === "unavailable";
-  const ready = data?.accounts.filter((s) => s.state === "ready" && s.qualified !== false && s.workloads.length) ?? [];
+  const ready = data?.accounts.filter((s) => s.state === "ready" && s.qualified !== false) ?? [];
   return (
     <section className="space-y-5">
       {target && <CloudConnect target={target} onClose={() => setTarget(undefined)} onRegistered={refetch} />}
@@ -88,21 +88,20 @@ function CloudPage() {
                     {w.reset && ` · resets ${localTime(w.reset)}`}
                   </p>
                 ))}
-                {seat.qualified !== false && <p className="break-words text-xs text-muted-foreground">Eligible for {seat.workloads.join(", ") || "no workloads"}</p>}
               </div>
             ))}
           </div>
           <h2 className="text-lg font-semibold">Jobs</h2>
           <div className="overflow-x-auto rounded-xl border bg-card p-4">
             <table className="w-full text-left text-xs">
-              <caption className="pb-2 text-left font-semibold">Workloads · up to 500 active and recent jobs</caption>
-              <thead><tr>{["Request", "Workload", "Seat", "Commit", "Submitted", "Status", "Result"].map((h) =>
+              <caption className="pb-2 text-left font-semibold">Up to 500 active and recent jobs</caption>
+              <thead><tr>{["Request", "Task", "Seat", "Commit", "Submitted", "Status", "Result"].map((h) =>
                 <th className="p-2" key={h}>{h}</th>)}</tr></thead>
               <tbody>{data.jobs.map((job) => (
                 <tr className="border-t [&>td]:p-2" key={job.id}>
                   <td>{job.thread ? <a className="underline" href={`https://chatgpt.com/local/${job.thread}`} target="_blank" rel="noreferrer">{job.id}</a> : job.id}</td>
-                  <td>{job.workload}</td><td>{job.seat ?? "Unassigned"}</td>
-                  <td title={job.revision}>{job.revision.slice(0, 9)}</td><td>{localTime(job.created)}</td>
+                  <td>{job.workload === "agent-task" ? "Agent task" : job.workload}</td><td>{job.seat ?? "Unassigned"}</td>
+                  <td>{job.revision === "0".repeat(40) ? "—" : <span title={job.revision}>{job.revision.slice(0, 9)}</span>}</td><td>{localTime(job.created)}</td>
                   <td>{job.state === "unknown" ? "Needs reconciliation" : job.state}</td>
                   <td>{job.receipt ? `${job.receipt.seconds}s · exit ${job.receipt.exit} · ${job.receipt.tests} tests · ${job.receipt.failed} failed · ${job.receipt.skipped} skipped` : "—"}</td>
                 </tr>
