@@ -32,6 +32,7 @@ export function CloudConnect({ target, onClose, onRegistered }: {
   const { action, alias, workspace, label } = target;
   const [starting, setStarting] = useState(false);
   const [result, setResult] = useState<Progress>();
+  const [interrupted, setInterrupted] = useState(false);
   const active = useRef(false);
   const blurred = usePrivacyStore((s) => s.blurred);
   const verb = action === "connect" ? "Connect" : "Reconnect";
@@ -44,7 +45,8 @@ export function CloudConnect({ target, onClose, onRegistered }: {
     async function poll() {
       const next = await send({ action: "poll", handle }).catch(() => ({ state: "unavailable" } as const));
       if (stopped) return;
-      if (next.state === "pending") {
+      setInterrupted(next.state === "unavailable");
+      if (next.state === "pending" || next.state === "unavailable") {
         timer = setTimeout(poll, 2500);
       } else {
         setResult(next);
@@ -72,6 +74,10 @@ export function CloudConnect({ target, onClose, onRegistered }: {
       const final = await send({ action: "cancel", handle }).catch(() => ({ state: "unavailable" } as const));
       active.current = false;
       setStarting(false);
+      if (final.state === "unavailable" || final.state === "pending") {
+        setInterrupted(true);
+        return;
+      }
       if (final.state !== "cancelled") {
         setResult(final);
         if (final.state === "registered") onRegistered();
@@ -100,7 +106,7 @@ export function CloudConnect({ target, onClose, onRegistered }: {
             <p className="text-sm">Open OpenAI in the correct browser profile, choose the matching workspace and enter this one-time code. Keep the code private.</p>
             <code className="rounded-md bg-muted p-4 text-center text-xl tracking-widest">{result.code}</code>
             <a className="text-sm font-medium underline" href="https://auth.openai.com/codex/device" target="_blank" rel="noreferrer">Open OpenAI sign-in ↗</a>
-            <p role="status" className="text-sm text-muted-foreground">Waiting for approval…</p>
+            <p role="status" className="text-sm text-muted-foreground">{interrupted ? "Connection interrupted. Retrying the same sign-in…" : "Waiting for approval…"}</p>
           </>
         ) : <p role="status" className="text-sm">{messages[result.state]}</p>}
         <Button disabled={starting} variant="outline" onClick={close}>{handle ? "Cancel sign-in" : "Close"}</Button>

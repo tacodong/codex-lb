@@ -48,6 +48,7 @@ it("cancels a pending approval and clears the private prompt", async () => {
     http.post("/api/dashboard/cloud-compute/enrollment", async ({ request }) => {
       const body = await request.json() as { action: string };
       actions.push(body.action);
+      if (actions.length === 2) return HttpResponse.json({ state: "unavailable" });
       return HttpResponse.json(body.action === "connect" ?
         { state: "pending", handle: "a".repeat(64), code: "TEST-ONLY" } : { state: "cancelled" });
     }),
@@ -57,7 +58,9 @@ it("cancels a pending approval and clears the private prompt", async () => {
   await user.click(await screen.findByRole("button", { name: "Get sign-in code" }));
   expect(await screen.findByText("TEST-ONLY")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel sign-in" }));
+  expect(await screen.findByText(/Retrying the same sign-in/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel sign-in" }));
   await screen.findByRole("button", { name: "Connect" });
-  expect(actions).toEqual(["connect", "cancel"]);
+  expect(actions).toEqual(["connect", "cancel", "cancel"]);
   expect(screen.queryByText("TEST-ONLY")).toBeNull();
 });
