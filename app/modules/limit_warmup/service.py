@@ -748,13 +748,25 @@ def _build_candidate(
     return _WarmupCandidate(reset_at=after.reset_at, window=candidate_window)
 
 
-def usage_reset_confirmed(*, before: UsageHistory | None, after: UsageHistory | None) -> bool:
+def usage_reset_confirmed(
+    *,
+    before: UsageHistory | None,
+    after: UsageHistory | None,
+    allow_weekly_slot_change: bool = False,
+) -> bool:
     """Return whether consecutive samples prove a real, newly available quota window."""
     if before is None or after is None:
         return False
     if before.reset_at is None or after.reset_at is None:
         return False
-    if (before.window or "primary") != (after.window or "primary"):
+    before_slot = before.window or "primary"
+    after_slot = after.window or "primary"
+    if before_slot != after_slot and not (
+        allow_weekly_slot_change
+        and {before_slot, after_slot} == {"primary", "secondary"}
+        and usage_core.is_weekly_window_minutes(before.window_minutes)
+        and usage_core.is_weekly_window_minutes(after.window_minutes)
+    ):
         return False
     if after.used_percent >= 100.0:
         return False

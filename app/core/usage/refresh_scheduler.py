@@ -13,7 +13,7 @@ from app.core.balancer.logic import RATE_LIMITED_MIN_COOLDOWN_SECONDS
 from app.core.plan_types import normalize_account_plan_type
 from app.core.resilience.toggles import resolve_resilience_toggles
 from app.core.scheduling.leader_election_handle import get_leader_election as _get_leader_election
-from app.core.usage import capacity_for_plan, default_window_minutes
+from app.core.usage import capacity_for_plan, default_window_minutes, is_weekly_window_minutes
 from app.core.usage.refresh_policy import USAGE_REFRESH_INTERVAL_SECONDS
 from app.core.utils.time import naive_utc_to_epoch
 from app.db.models import Account, AccountLimitWarmup, AccountStatus, UsageHistory
@@ -55,6 +55,13 @@ def _normalized_usage_window(entry: UsageHistory) -> str:
     """
 
     return entry.window or "primary"
+
+
+def _recovery_window(entry: UsageHistory) -> str:
+    slot = _normalized_usage_window(entry)
+    if slot in ("primary", "secondary") and is_weekly_window_minutes(entry.window_minutes):
+        return "weekly"
+    return slot
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,10 +553,29 @@ def _confirmed_window_reset_recovery(
     before = evidence.before
     after = evidence.after
     window = evidence.window
-    if _normalized_usage_window(before) != window or _normalized_usage_window(after) != window:
+    slot_changed = _normalized_usage_window(after) != window
+    recovery_window = _recovery_window(baseline)
+    if any(_recovery_window(entry) != recovery_window for entry in (before, after)):
         return False
-    latest = latest_by_window.get(window)
-    if latest is None or _normalized_usage_window(latest) != window:
+    if slot_changed:
+        if recovery_window != "weekly":
+            return False
+        latest = max(
+            (
+                entry
+                for entry in latest_by_window.values()
+                if entry is not None and _recovery_window(entry) == "weekly" and entry.recorded_at >= after.recorded_at
+            ),
+            key=lambda entry: (entry.recorded_at, entry.used_percent),
+            default=None,
+        )
+    else:
+        if _normalized_usage_window(before) != window:
+            return False
+        latest = latest_by_window.get(window)
+        if latest is not None and _normalized_usage_window(latest) != window:
+            return False
+    if latest is None:
         return False
     if baseline.reset_at is None:
         return False
@@ -557,11 +583,13 @@ def _confirmed_window_reset_recovery(
         return False
     if naive_utc_to_epoch(baseline.recorded_at) <= account.blocked_at:
         return False
-    if not usage_reset_confirmed(before=before, after=after):
+    if not usage_reset_confirmed(before=before, after=after, allow_weekly_slot_change=slot_changed):
         return False
     if after.used_percent >= 100.0 or latest.used_percent >= 100.0:
         return False
-    if window != "primary" and _short_window_blocks_recovery(latest_by_window.get("primary"), account=account, now=now):
+    if (window != "primary" or slot_changed) and _short_window_blocks_recovery(
+        latest_by_window.get("primary"), account=account, now=now
+    ):
         return False
     return (
         naive_utc_to_epoch(after.recorded_at) > account.blocked_at
@@ -601,31 +629,39 @@ async def _resolve_reset_evidence(
         if account.status != AccountStatus.RATE_LIMITED or account.reset_at is None or account.blocked_at is None:
             continue
         since = datetime.fromtimestamp(account.blocked_at, timezone.utc).replace(tzinfo=None)
-        matching_slots = 0
-        anchored: _ResetEvidence | None = None
-        for window in _RESET_EVIDENCE_WINDOWS:
-            history = [
-                entry
-                for entry in await usage_repo.history_since(account.id, window, since)
-                if entry.recorded_at > since
+        histories = {
+            slot: [
+                entry for entry in await usage_repo.history_since(account.id, slot, since) if entry.recorded_at > since
             ]
-            baseline = _matching_baseline(
-                history,
-                expected_reset_at=account.reset_at,
-                reset_at_tolerance_seconds=_BLOCK_RESET_MATCH_TOLERANCE_SECONDS,
+            for slot in _RESET_EVIDENCE_WINDOWS
+        }
+        anchors = [
+            (slot, baseline)
+            for slot, history in histories.items()
+            if (
+                baseline := _matching_baseline(
+                    history,
+                    expected_reset_at=account.reset_at,
+                    reset_at_tolerance_seconds=_BLOCK_RESET_MATCH_TOLERANCE_SECONDS,
+                )
             )
-            if baseline is None:
-                continue
-            # Uniqueness is decided by the matching baseline, not by whether a
-            # transition followed it. A second slot carrying this deadline means
-            # the deadline does not identify the blocked window even when that
-            # slot has not reset -- and that unreset slot may be the exhausted
-            # one that produced the 429.
-            matching_slots += 1
-            transition = _latest_confirmed_reset_transition_from(history, baseline)
-            if transition is not None:
-                anchored = transition
-        if matching_slots == 1 and anchored is not None:
+            is not None
+        ]
+        # The matching deadline must identify a unique source slot, even if
+        # one of the matching slots has no reset transition.
+        if len(anchors) != 1:
+            continue
+        slot, baseline = anchors[0]
+        history = histories[slot]
+        anchored = _latest_confirmed_reset_transition_from(history, baseline)
+        if anchored is None and _recovery_window(baseline[1]) == "weekly":
+            history = sorted(
+                (entry for rows in histories.values() for entry in rows if _recovery_window(entry) == "weekly"),
+                key=lambda entry: (entry.recorded_at, entry.id),
+            )
+            baseline = (history.index(baseline[1]), baseline[1])
+            anchored = _latest_confirmed_reset_transition_from(history, baseline)
+        if anchored is not None:
             recovery[account.id] = anchored
             if anchored.window == "monthly":
                 warmup[account.id] = anchored
@@ -672,10 +708,13 @@ def _latest_confirmed_reset_transition_from(
 ) -> _ResetEvidence | None:
     baseline_index, baseline_entry = baseline
     latest_transition: _ResetEvidence | None = None
+    recovery_window = _recovery_window(baseline_entry)
     for index in range(baseline_index, len(history) - 1):
         before = history[index]
         after = history[index + 1]
-        if usage_reset_confirmed(before=before, after=after):
+        if _recovery_window(before) != recovery_window or _recovery_window(after) != recovery_window:
+            continue
+        if usage_reset_confirmed(before=before, after=after, allow_weekly_slot_change=recovery_window == "weekly"):
             latest_transition = _ResetEvidence(
                 baseline=baseline_entry,
                 before=before,

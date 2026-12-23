@@ -1729,6 +1729,85 @@ async def test_reconcile_recovers_paid_account_after_confirmed_weekly_reset(
     assert (account.status, account.reset_at, account.blocked_at) == (AccountStatus.ACTIVE, None, None)
 
 
+@pytest.mark.parametrize(
+    ("before_slot", "after_slot", "anchor_short", "latest_used", "expected"),
+    [
+        ("secondary", "primary", False, 0.0, 1),
+        ("primary", "secondary", False, 0.0, 1),
+        ("secondary", "primary", True, 0.0, 0),
+        ("secondary", "primary", False, 100.0, 0),
+    ],
+)
+@pytest.mark.asyncio
+async def test_reconcile_weekly_reset_across_reporting_slots(
+    monkeypatch: pytest.MonkeyPatch,
+    before_slot: str,
+    after_slot: str,
+    anchor_short: bool,
+    latest_used: float,
+    expected: int,
+) -> None:
+    now = 1_700_000_000.0
+    monkeypatch.setattr(refresh_scheduler_module.time, "time", lambda: now)
+    deadline = int(now + 3 * 24 * 3600)
+    account = _make_account(
+        "acc_weekly_changes_slots",
+        status=AccountStatus.RATE_LIMITED,
+        plan_type="self_serve_business_prolite",
+        reset_at=deadline,
+        blocked_at=int(now - 300),
+    )
+    before, after = _weekly_block(account.id, now=now, weekly_reset_at=deadline)
+    before.window = before_slot
+    after.window = after_slot
+    short = _make_usage(
+        account.id,
+        window="primary",
+        used_percent=100.0 if anchor_short else 0.0,
+        reset_at=deadline if anchor_short else int(now + 4 * 3600),
+        recorded_at=before.recorded_at,
+        window_minutes=300,
+    )
+    if anchor_short:
+        before.reset_at = deadline + 60
+    history: dict[str, list[UsageHistory]] = {"primary": [short], "secondary": []}
+    history[before_slot].append(before)
+    history[after_slot].append(after)
+    evidence = await refresh_scheduler_module._resolve_reset_evidence(
+        accounts=[account],
+        usage_repo=cast(Any, StubHistoryUsageRepository(history=history)),
+        before_monthly={},
+        after_monthly={},
+    )
+    if latest_used != after.used_percent:
+        history[after_slot].append(
+            _make_usage(
+                account.id,
+                window=after_slot,
+                used_percent=latest_used,
+                reset_at=after.reset_at,
+                recorded_at=_epoch_to_naive_utc(now - 15),
+                window_minutes=10_080,
+            )
+        )
+
+    recovered = await refresh_scheduler_module.reconcile_recoverable_account_statuses(
+        accounts_repo=StubAccountsRepository([account]),
+        usage_repo=StubUsageRepository(
+            primary={account.id: history["primary"][-1]},
+            secondary={account.id: history["secondary"][-1]},
+        ),
+        accounts=[account],
+        reset_evidence=evidence.recovery,
+    )
+
+    assert recovered == expected
+    if expected:
+        assert (account.status, account.reset_at, account.blocked_at) == (AccountStatus.ACTIVE, None, None)
+    else:
+        assert (account.status, account.reset_at) == (AccountStatus.RATE_LIMITED, deadline)
+
+
 @pytest.mark.asyncio
 async def test_reconcile_ignores_reset_evidence_from_an_unanchored_window(
     monkeypatch: pytest.MonkeyPatch,
