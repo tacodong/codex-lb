@@ -388,23 +388,32 @@ test("login", async ({ page }) => {
   });
 });
 
-test("cloud compute panel", async ({ page }) => {
+test("cloud compute tab", async ({ page }) => {
   await applyTheme(page, "light");
   await interceptApi(page);
   await page.route("**/api/dashboard/cloud-compute", (route) => fulfill(route, {
     status: "current", checked: "2026-10-16T08:28:00Z",
-    accounts: ["build", "review"].map((alias, i) => ({
+    accounts: ["build", "review", "training"].map((alias, i) => ({
       alias, workspace: "engineering", plan: i ? "team" : "self_serve_business_prolite",
-      slots: 2, busy: i ? 0 : 1, state: "ready", workloads: ["linux-tests"],
-      windows: [{ minutes: 10080, remaining: i ? 61 : 83, reset: "2026-10-19T08:00:00Z" }],
+      slots: 2, busy: i ? 0 : 1, state: i === 2 ? "unavailable" : "ready", workloads: i === 2 ? [] : ["linux-tests"],
+      enrollment: i === 2 ? "connect" : "reconnect", qualified: i !== 2,
+      windows: i === 2 ? [] : [{ minutes: 10080, remaining: i ? 61 : 83, reset: "2026-10-19T08:00:00Z" }],
     })),
     jobs: [{ id: "example-42", workload: "linux-tests", revision: "a".repeat(40), seat: "build",
       state: "running", created: "2026-10-16T08:27:00Z", receipt: null, thread: null }],
   }));
   await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
   await page.addStyleTag({ content: DISABLE_ANIMATIONS_CSS + " .animate-fade-in-up { opacity: 1 !important; transform: none !important; }" });
-  const panel = page.locator("details").filter({ hasText: "Cloud compute" });
-  await panel.locator("summary").press("Enter");
-  await expect(panel.getByText("example-42")).toBeVisible();
+  await page.getByRole("link", { name: "Cloud Compute" }).click();
+  await expect(page.getByText("example-42")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, "cloud-compute.jpg"), quality: 90 });
+  await page.route("**/api/dashboard/cloud-compute/enrollment", (route) => {
+    const action = route.request().postDataJSON().action;
+    return fulfill(route, action === "connect" ? {state: "pending", code: "TEST-ONLY", handle: "a".repeat(64)} : {state: "registered"});
+  });
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Get sign-in code" }).click();
+  await expect(page.getByRole("link", { name: /Open OpenAI/ })).toHaveAttribute("href", "https://auth.openai.com/codex/device");
+  await expect(page.getByText(/Registered\./)).toBeVisible({ timeout: 8000 });
 });

@@ -55,7 +55,7 @@ COPY --chown=app:app app/core/openai/requests.py /app/app/core/openai/requests.p
 COPY --chown=app:app app/core/openai/chat_requests.py /app/app/core/openai/chat_requests.py
 COPY --chown=app:app app/modules/proxy/api.py /app/app/modules/proxy/api.py
 COPY --chown=app:app --from=frontend-build /app/app/static /app/app/static
-COPY --chown=app:app app/modules/dashboard/api.py app/modules/dashboard/cloud_compute.py /app/app/modules/dashboard/
+COPY --chown=app:app app/modules/dashboard/api.py app/modules/dashboard/cloud_compute.py app/modules/dashboard/cloud_enrollment.py /app/app/modules/dashboard/
 COPY --chown=app:app app/main.py /app/app/main.py
 COPY --chown=app:app app/core/auth/dependencies.py /app/app/core/auth/dependencies.py
 COPY --chown=app:app app/db/sqlite_utils.py /app/app/db/sqlite_utils.py

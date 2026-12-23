@@ -972,6 +972,7 @@
   "modelSources.validation.baseUrlRequired": "Base URL은 필수입니다",
   "modelSources.validation.modelsRequired": "Model은 하나 이상 필요합니다",
   "modelSources.validation.nameRequired": "이름은 필수입니다",
+  "nav.cloudCompute": "클라우드 컴퓨팅",
   "nav.accounts": "Accounts",
   "nav.adminSignIn": "관리자 로그인",
   "nav.account.myPassword": "내 비밀번호",

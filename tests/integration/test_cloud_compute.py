@@ -30,3 +30,88 @@ async def test_cloud_read_is_scoped_and_fails_closed():
     session.execute = AsyncMock(side_effect=SQLAlchemyError("access denied"))
     assert (await read_cloud_status(session)).status == "unavailable"
     assert session.execute.await_count == 1
+
+
+async def test_enrollment_requires_identity_and_checks_browser_origin(async_client, db_setup):
+    path = "/api/dashboard/cloud-compute/enrollment"
+    body = {"action": "connect", "alias": "signin-lb-abc", "workspace": "ws-test"}
+    assert (await async_client.post(path, json=body)).status_code == 403
+    assert (await async_client.post(path, json=body, headers={"Sec-Fetch-Site": "cross-site"})).status_code == 403
+    assert (await async_client.post(path, json={**body, "owner": "override"})).status_code == 422
+
+
+async def test_device_api_socket_contract(app_instance, async_client, tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from pathlib import Path
+
+    from app.core.auth.dashboard_access import Permission, admin_principal
+    from app.core.auth.dashboard_mode import DashboardAuthMode
+    from app.core.auth.dependencies import require_dashboard_permission
+    from app.modules.dashboard import cloud_enrollment
+
+    monkeypatch.chdir(tmp_path)
+    path = Path("device.sock")
+    monkeypatch.setattr(cloud_enrollment, "SOCKET", path)
+    actor = admin_principal(auth_mode=DashboardAuthMode.TRUSTED_HEADER, actor="test-manager")
+    gate = require_dashboard_permission(Permission.ACCOUNTS_WRITE)
+    monkeypatch.setitem(app_instance.dependency_overrides, gate, lambda: actor)
+    url = "/api/dashboard/cloud-compute/enrollment"
+    body = {"action": "connect", "alias": "signin-lb-abc", "workspace": "ws-test"}
+    calls = []
+
+    async def broker(reader, writer):
+        request = json.loads(await reader.readline())
+        calls.append(request)
+        result = {"state": "pending", "code": "TEST", "handle": "a" * 64}
+        if request["action"] == "cancel":
+            result = {"state": "failed", "unexpected": "sensitive"}
+        writer.write(json.dumps(result).encode() + b"\n")
+        await writer.drain()
+        writer.close()
+
+    async with await asyncio.start_unix_server(broker, path):
+        started = await async_client.post(url, json=body)
+        assert started.headers["cache-control"] == "no-store"
+        assert started.json() == {"state": "pending", "code": "TEST", "handle": "a" * 64}
+        follow = {"action": "poll", "handle": "a" * 64}
+        assert (await async_client.post(url, json=follow)).json() == {"state": "pending"}
+        assert (await async_client.post(url, json={**follow, "action": "cancel"})).json() == {"state": "unavailable"}
+    assert len(calls) == 3
+    assert len(calls[0]["owner"]) == 64
+    assert calls[0]["owner"] == calls[1]["owner"]
+    assert (await async_client.post(url, json=body)).json() == {"state": "unavailable"}
+
+
+async def test_cloud_labels_are_derived_only_from_unambiguous_lb_metadata():
+    import hashlib
+    from unittest.mock import AsyncMock
+
+    from app.modules.dashboard.cloud_compute import CloudStatus, Seat, label_accounts
+
+    digest = hashlib.sha256(b'["test-user", "test-workspace"]').hexdigest()
+    seat = Seat.model_validate(
+        {
+            "alias": "original",
+            "workspace": "ws-1",
+            "plan": "team",
+            "identity": "lb-" + digest[:12],
+            "slots": 1,
+            "busy": 0,
+            "workloads": [],
+            "state": "ready",
+            "accountLabel": "untrusted",
+        }
+    )
+    snapshot = CloudStatus(status="current", accounts=[seat])
+    row = ("test-user", "test-workspace", "Example", "test@example.invalid", "Test workspace")
+    assert seat.account_label is None
+    session = AsyncMock()
+    session.execute.return_value = [row, row]
+    await label_accounts(session, snapshot)
+    assert seat.account_label is None
+    session.execute.return_value = [row]
+    await label_accounts(session, snapshot)
+    wire = seat.model_dump(by_alias=True)
+    assert wire["accountLabel"] == "Example" and wire["workspaceLabel"] == "Test workspace"
+    assert "identity" not in wire and "email" not in wire

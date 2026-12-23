@@ -107,7 +107,7 @@ export function AppHeader({
         </Link>
 
         {/* Desktop nav pills */}
-        <nav className="hidden items-center rounded-lg border border-border/50 bg-muted/40 p-0.5 sm:flex">
+        <nav className="hidden items-center rounded-lg border border-border/50 bg-muted/40 p-0.5 lg:flex">
           {coreNavItems.map((item) => (
             <NavLink
               key={item.to}
@@ -208,7 +208,7 @@ export function AppHeader({
           {/* Mobile menu */}
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
-              <Button type="button" size="icon" variant="ghost" aria-label={t("nav.openMenu")} className="h-8 w-8 rounded-lg sm:hidden">
+              <Button type="button" size="icon" variant="ghost" aria-label={t("nav.openMenu")} className="h-8 w-8 rounded-lg lg:hidden">
                 <Menu className="h-4 w-4" />
               </Button>
             </SheetTrigger>

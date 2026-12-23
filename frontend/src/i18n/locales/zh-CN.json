@@ -974,6 +974,7 @@
   "modelSources.validation.nameRequired": "名称必填",
   "nav.dashboard": "仪表盘",
   "nav.reports": "报表",
+  "nav.cloudCompute": "云计算",
   "nav.accounts": "账户",
   "nav.automations": "自动化",
   "nav.apis": "API",

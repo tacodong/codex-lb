@@ -23,7 +23,6 @@ import { AccountList } from "@/features/dashboard/components/account-list";
 import { AccountSummaryLine } from "@/features/dashboard/components/account-summary-line";
 import { AccountViewModeToggle } from "@/features/dashboard/components/account-view-mode-toggle";
 import { DashboardSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
-import { CloudCompute } from "@/features/dashboard/components/cloud-compute";
 import { ConversationsView } from "@/features/dashboard/components/conversations-view";
 import { ConversationTimeframeSelect } from "@/features/dashboard/components/filters/conversation-timeframe-select";
 import { DashboardViewSelector } from "@/features/dashboard/components/filters/dashboard-view-selector";
@@ -434,7 +433,6 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {canWriteAccounts ? <CloudCompute /> : null}
       {errorMessage ? <AlertMessage variant="error">{errorMessage}</AlertMessage> : null}
 
       {(dashboardQuery.isPending || dashboardQuery.isFetching) &&

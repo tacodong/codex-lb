@@ -34,3 +34,33 @@ describe("Cloud compute", () => {
     expect(await screen.findByText("Status unavailable")).toBeInTheDocument();
   });
 });
+
+it("cancels a pending approval and clears the private prompt", async () => {
+  const { userEvent } = await import("@testing-library/user-event");
+  const user = userEvent.setup();
+  const actions: string[] = [];
+  server.use(
+    http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({
+      status: "current", checked: null, jobs: [],
+      accounts: [{ alias: "signin-lb-test", workspace: "team", plan: "team", slots: 2, busy: 0,
+        state: "unavailable", enrollment: "connect", qualified: false, workloads: [], windows: [] }],
+    })),
+    http.post("/api/dashboard/cloud-compute/enrollment", async ({ request }) => {
+      const body = await request.json() as { action: string };
+      actions.push(body.action);
+      if (actions.length === 2) return HttpResponse.json({ state: "unavailable" });
+      return HttpResponse.json(body.action === "connect" ?
+        { state: "pending", handle: "a".repeat(64), code: "TEST-ONLY" } : { state: "cancelled" });
+    }),
+  );
+  renderWithProviders(<CloudCompute />);
+  await user.click(await screen.findByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "Get sign-in code" }));
+  expect(await screen.findByText("TEST-ONLY")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel sign-in" }));
+  expect(await screen.findByText(/Retrying the same sign-in/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel sign-in" }));
+  await screen.findByRole("button", { name: "Connect" });
+  expect(actions).toEqual(["connect", "cancel", "cancel"]);
+  expect(screen.queryByText("TEST-ONLY")).toBeNull();
+});
