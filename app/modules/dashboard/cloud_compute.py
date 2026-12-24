@@ -18,6 +18,8 @@ from app.modules.shared.schemas import DashboardModel
 
 Alias = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
 Percent = Annotated[float, Field(ge=0, le=100)]
+SeatState = Literal["ready", "limited", "unavailable", "mismatch"]
+JobState = Literal["queued", "running", "blocked", "unknown", "reported", "verified", "failed", "cancelled", "retired"]
 
 
 class Window(DashboardModel):
@@ -53,11 +55,13 @@ class Seat(DashboardModel):
     def reauth_account_id(self) -> str | None:
         return self._labels[2] if self._labels and self.lb_status == AccountStatus.REAUTH_REQUIRED else None
 
-    workspace: Alias
-    plan: str = Field(pattern=r"^[a-z0-9_-]{1,64}$")
-    slots: int = Field(gt=0)
+    # The database source always supplies workspace, plan and at least one slot.
+    # A companion may omit them, so ``read_cloud_status`` enforces that itself.
+    workspace: Alias | None
+    plan: str | None = Field(pattern=r"^[a-z0-9_-]{1,64}$")
+    slots: int = Field(ge=0)
     busy: int = Field(ge=0)
-    state: Literal["ready", "limited", "unavailable", "mismatch"]
+    state: SeatState
     workloads: list[Alias]
     windows: list[Window] = Field(default_factory=list)
 
@@ -73,9 +77,9 @@ class Result(DashboardModel):
 class Job(DashboardModel):
     id: Alias
     workload: Alias
-    revision: str = Field(pattern="^[0-9a-f]{40}$")
+    revision: str | None = Field(pattern="^[0-9a-f]{40}$")
     seat: Alias | None
-    state: Literal["queued", "running", "blocked", "unknown", "reported", "verified", "failed", "cancelled", "retired"]
+    state: JobState
     thread: UUID | None
     created: AwareDatetime
     started: AwareDatetime | None
@@ -88,6 +92,10 @@ class CloudStatus(DashboardModel):
     checked: AwareDatetime | None = None
     accounts: list[Seat] = Field(default_factory=list)
     jobs: list[Job] = Field(default_factory=list)
+
+
+def freshness(checked: datetime) -> Literal["current", "stale"]:
+    return "current" if timedelta() <= datetime.now(UTC) - checked < timedelta(minutes=2) else "stale"
 
 
 async def read_cloud_status(session: AsyncSession) -> CloudStatus:
@@ -105,13 +113,16 @@ async def read_cloud_status(session: AsyncSession) -> CloudStatus:
             ).one_or_none()
             await scope.rollback()
         if row is not None:
-            age = datetime.now(UTC) - row.checked
             snapshot = CloudStatus(
-                status="current" if timedelta() <= age < timedelta(minutes=2) else "stale",
+                status=freshness(row.checked),
                 checked=row.checked,
                 accounts=row.accounts,
                 jobs=row.jobs,
             )
+            if any(s.workspace is None or s.plan is None or not s.slots for s in snapshot.accounts) or any(
+                job.revision is None for job in snapshot.jobs
+            ):
+                return CloudStatus(status="unavailable")
             for job in snapshot.jobs:
                 if job.workload == "agent-task":
                     job.thread = None

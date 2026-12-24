@@ -560,6 +560,7 @@
   "automations.toasts.updated": "已更新",
   "automations.toasts.updateFailed": "更新失败",
   "automations.types.daily": "每日刷新",
+  "cloudCompute.githubRunner": "GitHub 运行器",
   "common.language": "语言",
   "common.english": "English",
   "common.chinese": "简体中文",

@@ -112,3 +112,29 @@ it("does not suggest re-authentication for quota or policy holds", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByText("Re-auth required")).toBeNull();
 });
+
+it("shows companion accounts and runner jobs without missing details", async () => {
+  const created = "2026-12-01T00:00:00Z";
+  const job = { revision: null, thread: null, created, started: null, finished: null, receipt: null };
+  server.use(http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({
+    status: "current", checked: created,
+    accounts: [{ alias: "builder", workspace: null, plan: null, slots: 2, busy: 1, state: "ready",
+      enrollment: null, qualified: null, accountLabel: null, workspaceLabel: null, lbStatus: null,
+      reauthAccountId: null, workloads: [], windows: [{ minutes: 10080, remaining: 61, reset: null }] }],
+    jobs: [
+      { ...job, id: "runner-1", workload: "github-runner", seat: "builder", state: "running" },
+      { ...job, id: "task-1", workload: "agent-task", seat: null, state: "queued" },
+    ],
+  })));
+  renderWithProviders(<CloudCompute />);
+  expect(await screen.findByText("1 available slots · 1 running · 1 queued")).toBeVisible();
+  const card = screen.getByText("builder", { selector: "strong" }).closest(".bg-card")!;
+  expect([...card.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+    "ready · 1/2 slots reserved", "Weekly · 61% left",
+  ]);
+  const cells = (id: string) => [...screen.getByText(id).closest("tr")!.cells].map((cell) => cell.textContent);
+  expect(cells("runner-1").slice(1, 4)).toEqual(["GitHub runner", "builder", "—"]);
+  expect(cells("task-1").slice(1, 4)).toEqual(["Agent task", "Unassigned", "—"]);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(document.body).not.toHaveTextContent(/null|undefined/);
+});

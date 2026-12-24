@@ -56,6 +56,7 @@ _PREFIX_SECTIONS: tuple[tuple[str, str], ...] = (
     ("http_responses_", "HTTP & streaming"),
     ("http_connector_", "HTTP & streaming"),
     ("compact_", "HTTP & streaming"),
+    ("compute_companion_", "Dashboard"),
     ("stream_", "HTTP & streaming"),
     ("sse_", "HTTP & streaming"),
     ("max_", "HTTP & streaming"),

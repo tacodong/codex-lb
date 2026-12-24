@@ -13,6 +13,7 @@ from app.db.session import detach_session_objects, get_background_session
 from app.dependencies import DashboardContext, get_dashboard_context
 from app.modules.dashboard.cloud_compute import CloudStatus, label_accounts, read_cloud_status
 from app.modules.dashboard.cloud_enrollment import Follow, Progress, Start, exchange
+from app.modules.dashboard.compute_companion import companion_configured, read_companion_status
 from app.modules.dashboard.schemas import (
     DashboardOverviewResponse,
     DashboardOverviewTimeframeKey,
@@ -117,6 +118,9 @@ async def cloud_compute(
     context: DashboardContext = Depends(get_dashboard_context),
     principal: DashboardPrincipal = Depends(validate_dashboard_session),
 ) -> CloudStatus:
+    if companion_configured():
+        # The context session stays unused, so no transaction spans the request.
+        return await read_companion_status()
     snapshot = await read_cloud_status(context.session)
     if principal.has(Permission.ACCOUNTS_READ):
         await label_accounts(context.session, snapshot)
@@ -134,4 +138,6 @@ async def cloud_enrollment(
     principal: DashboardPrincipal = Depends(require_dashboard_permission(Permission.ACCOUNTS_WRITE)),
 ) -> Progress:
     response.headers["Cache-Control"] = "no-store"
+    if companion_configured():
+        return Progress(state="unavailable")
     return await exchange(operation, principal)
