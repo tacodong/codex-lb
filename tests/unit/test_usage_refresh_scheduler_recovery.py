@@ -1819,6 +1819,84 @@ async def test_reconcile_weekly_reset_across_reporting_slots(
         assert (account.status, account.reset_at) == (AccountStatus.RATE_LIMITED, deadline)
 
 
+@pytest.mark.parametrize(
+    ("later_anchor", "competing_slot", "expected"),
+    [(True, False, 1), (False, False, 0), (True, True, 0)],
+    ids=["later-anchor", "same-second-only", "ambiguous-block-second"],
+)
+@pytest.mark.asyncio
+async def test_reconcile_team_weekly_reset_after_fractional_block_second(
+    monkeypatch: pytest.MonkeyPatch,
+    later_anchor: bool,
+    competing_slot: bool,
+    expected: int,
+) -> None:
+    # An exhausted weekly-only response becomes a short/weekly response.
+    blocked_at = 1_700_000_000
+    original_reset = blocked_at + 293_125
+    first_reset_sample = blocked_at + 3_810
+    weekly = 10_080
+    now = first_reset_sample + 37_440
+    monkeypatch.setattr(refresh_scheduler_module.time, "time", lambda: now)
+    account = _make_account(
+        "acc_team_fractional_weekly_reset",
+        status=AccountStatus.RATE_LIMITED,
+        plan_type="team",
+        reset_at=original_reset,
+        blocked_at=blocked_at,
+    )
+
+    def sample(slot: str, minutes: int, used: float, reset: int, at: float) -> UsageHistory:
+        return _make_usage(
+            account.id,
+            window=slot,
+            window_minutes=minutes,
+            used_percent=used,
+            reset_at=reset,
+            recorded_at=_epoch_to_naive_utc(at),
+        )
+
+    primary = [sample("primary", weekly, 100, original_reset + 1, blocked_at + 0.962698)]
+    if later_anchor:
+        primary.extend(
+            [
+                sample("primary", weekly, 100, original_reset + 1, blocked_at + 1.492815),
+                sample("primary", weekly, 100, original_reset + 1, first_reset_sample - 113.021329),
+            ]
+        )
+    primary.extend(
+        [
+            sample("primary", 300, 0, first_reset_sample + 18_000, first_reset_sample + 0.810310),
+            sample("primary", 300, 43, now + 3_990, now - 10),
+        ]
+    )
+    secondary = [
+        sample("secondary", weekly, 0, first_reset_sample + weekly * 60, first_reset_sample + 0.810310),
+        sample("secondary", weekly, 7, now - 14_100 + weekly * 60, now - 10),
+    ]
+    if competing_slot:
+        secondary.insert(0, sample("secondary", 300, 100, original_reset, blocked_at + 0.962698))
+    usage_repo = StubHistoryUsageRepository(
+        history={"primary": primary, "secondary": secondary},
+        primary={account.id: primary[-1]},
+        secondary={account.id: secondary[-1]},
+    )
+    accounts_repo = StubAccountsRepository([account])
+    evidence = await refresh_scheduler_module._resolve_reset_evidence(
+        accounts=[account], usage_repo=cast(Any, usage_repo), before_monthly={}, after_monthly={}
+    )
+
+    recovered = await refresh_scheduler_module.reconcile_recoverable_account_statuses(
+        accounts_repo=accounts_repo, usage_repo=usage_repo, accounts=[account], reset_evidence=evidence.recovery
+    )
+
+    assert recovered == expected
+    assert len(accounts_repo.status_updates) == expected
+    assert (account.status, account.reset_at, account.blocked_at) == (
+        (AccountStatus.ACTIVE, None, None) if expected else (AccountStatus.RATE_LIMITED, original_reset, blocked_at)
+    )
+
+
 @pytest.mark.asyncio
 async def test_reconcile_ignores_reset_evidence_from_an_unanchored_window(
     monkeypatch: pytest.MonkeyPatch,

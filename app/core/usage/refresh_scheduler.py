@@ -641,24 +641,29 @@ async def _resolve_reset_evidence(
             ]
             for slot in _RESET_EVIDENCE_WINDOWS
         }
-        anchors = [
-            (slot, baseline)
+        matching_slots = [
+            slot
             for slot, history in histories.items()
-            if (
-                baseline := _matching_baseline(
-                    history,
-                    expected_reset_at=account.reset_at,
-                    reset_at_tolerance_seconds=_BLOCK_RESET_MATCH_TOLERANCE_SECONDS,
-                )
+            if _matching_baseline(
+                history,
+                expected_reset_at=account.reset_at,
+                reset_at_tolerance_seconds=_BLOCK_RESET_MATCH_TOLERANCE_SECONDS,
             )
             is not None
         ]
-        # The matching deadline must identify a unique source slot, even if
-        # one of the matching slots has no reset transition.
-        if len(anchors) != 1:
+        # A fractional block-second sample can identify a competing slot,
+        # but cannot serve as an anchor for the recovery write.
+        if len(matching_slots) != 1:
             continue
-        slot, baseline = anchors[0]
-        history = histories[slot]
+        slot = matching_slots[0]
+        history = [entry for entry in histories[slot] if naive_utc_to_epoch(entry.recorded_at) > account.blocked_at]
+        baseline = _matching_baseline(
+            history,
+            expected_reset_at=account.reset_at,
+            reset_at_tolerance_seconds=_BLOCK_RESET_MATCH_TOLERANCE_SECONDS,
+        )
+        if baseline is None:
+            continue
         anchored = _latest_confirmed_reset_transition_from(history, baseline)
         if anchored is None and _recovery_window(baseline[1]) == "weekly":
             history = sorted(
