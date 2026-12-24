@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from dotenv import dotenv_values
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.auth.dashboard_mode import DashboardAuthMode, normalize_dashboard_auth_proxy_header
@@ -512,6 +512,12 @@ class Settings(BaseSettings):
     # (``GET /api/settings/runtime/connect-address``). Unset derives it from
     # the request host; a blank value collapses to unset.
     connect_address: str | None = None
+    # T1 (topology). Optional read-only status source for the Cloud Compute tab;
+    # unset keeps the PostgreSQL view. An incomplete or unusable pair shows the
+    # tab as unavailable instead of failing startup, because a validation error
+    # would print the configured values and stop inference over a status panel.
+    compute_companion_url: str | None = None
+    compute_companion_token: SecretStr | None = None
     # T1 (topology). Capacity of a per-process asyncio.Semaphore, sized with
     # the replica's resources like ``bulkhead_proxy_limit``.
     proxy_response_create_limit: int = Field(default=256, ge=0)
@@ -701,6 +707,11 @@ class Settings(BaseSettings):
             stripped = value.strip().rstrip("/")
             return stripped or None
         raise TypeError("http_responses_session_bridge_advertise_base_url must be a string")
+
+    @field_validator("compute_companion_url", "compute_companion_token", mode="before")
+    @classmethod
+    def _blank_compute_companion_value_is_unset(cls, value: object) -> object:
+        return (value.strip() or None) if isinstance(value, str) else value
 
     @field_validator("model_context_window_overrides", mode="before")
     @classmethod

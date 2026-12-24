@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { z } from "zod";
 
@@ -14,7 +15,7 @@ const snapshot = z.object({
   status: z.enum(["disabled", "unavailable", "current", "stale"]),
   checked: z.string().nullable(),
   accounts: z.array(z.object({
-    alias: z.string(), workspace: z.string(), plan: z.string(), state: z.string(),
+    alias: z.string(), workspace: z.string().nullable(), plan: z.string().nullable(), state: z.string(),
     lbStatus: z.string().nullish(), reauthAccountId: z.string().nullish(),
     enrollment: z.enum(["connect", "reconnect", "held"]).nullish(),
     qualified: z.boolean().nullish(), accountLabel: z.string().nullish(), workspaceLabel: z.string().nullish(),
@@ -24,7 +25,7 @@ const snapshot = z.object({
     })),
   })),
   jobs: z.array(z.object({
-    id: z.string(), workload: z.string(), revision: z.string(), seat: z.string().nullable(),
+    id: z.string(), workload: z.string(), revision: z.string().nullable(), seat: z.string().nullable(),
     state: z.string(), thread: z.string().uuid().nullable(), created: z.string(),
     receipt: z.object({
       exit: z.number(), seconds: z.number(), tests: z.number(), skipped: z.number(), failed: z.number(),
@@ -54,6 +55,7 @@ export function CloudCompute() {
 }
 
 function CloudPage() {
+  const { t } = useTranslation();
   const [target, setTarget] = useState<Target>();
   const blurred = usePrivacyStore((s) => s.blurred);
   const { data, isError, refetch } = useQuery({
@@ -102,22 +104,23 @@ function CloudPage() {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 break-words">
                     <strong className={blurred ? "privacy-blur" : undefined}>{seat.accountLabel || seat.alias}</strong>
-                    <p className={blurred ? "privacy-blur" : "text-xs text-muted-foreground"}>{seat.workspaceLabel || seat.workspace}</p>
+                    {(seat.workspaceLabel || seat.workspace) &&
+                      <p className={blurred ? "privacy-blur" : "text-xs text-muted-foreground"}>{seat.workspaceLabel || seat.workspace}</p>}
                   </div>
                   {seat.lbStatus === "reauth_required" && seat.reauthAccountId && (
                     <Link to={accountPath(seat.reauthAccountId)} className="underline-offset-4 hover:underline">
                       <StatusBadge status="reauth" />
                     </Link>
                   )}
-                  {data.status === "current" && !holdReason(seat) && seat.enrollment && seat.enrollment !== "held" && !seat.busy &&
+                  {data.status === "current" && !holdReason(seat) && seat.enrollment && seat.enrollment !== "held" && !seat.busy && seat.workspace &&
                     <Button size="sm" variant={seat.enrollment === "connect" ? "default" : "outline"}
                       onClick={() => setTarget({
                         action: seat.enrollment === "connect" ? "connect" : "reconnect",
-                        alias: seat.alias, workspace: seat.workspace,
+                        alias: seat.alias, workspace: seat.workspace!,
                         label: `${seat.accountLabel || seat.alias} · ${seat.workspaceLabel || seat.workspace}`,
                       })}>{seat.enrollment === "connect" ? "Connect" : "Reconnect"}</Button>}
                 </div>
-                <p>{seat.plan === "self_serve_business_prolite" ? "Business Premium" : seat.plan === "team" ? "Business" : seat.plan}</p>
+                {seat.plan && <p>{seat.plan === "self_serve_business_prolite" ? "Business Premium" : seat.plan === "team" ? "Business" : seat.plan}</p>}
                 <p>{holdReason(seat) ?? (seat.enrollment === "connect" ? "Awaiting sign-in" :
                   seat.qualified === false ? `Qualification pending · ${seat.state}` : `${seat.state} · ${seat.busy}/${seat.slots} slots reserved`)}</p>
                 {seat.windows.map((w, i) => (
@@ -138,8 +141,8 @@ function CloudPage() {
               <tbody>{data.jobs.map((job) => (
                 <tr className="border-t [&>td]:p-2" key={job.id}>
                   <td>{job.thread ? <a className="underline" href={`https://chatgpt.com/local/${job.thread}`} target="_blank" rel="noreferrer">{job.id}</a> : job.id}</td>
-                  <td>{job.workload === "agent-task" ? "Agent task" : job.workload}</td><td>{job.seat ?? "Unassigned"}</td>
-                  <td>{job.revision === "0".repeat(40) ? "—" : <span title={job.revision}>{job.revision.slice(0, 9)}</span>}</td><td>{localTime(job.created)}</td>
+                  <td>{job.workload === "agent-task" ? "Agent task" : job.workload === "github-runner" ? t("cloudCompute.githubRunner") : job.workload}</td><td>{job.seat ?? "Unassigned"}</td>
+                  <td>{!job.revision || job.revision === "0".repeat(40) ? "—" : <span title={job.revision}>{job.revision.slice(0, 9)}</span>}</td><td>{localTime(job.created)}</td>
                   <td>{job.state === "unknown" ? "Needs reconciliation" : job.state}</td>
                   <td>{job.receipt ? `${job.receipt.seconds}s · exit ${job.receipt.exit} · ${job.receipt.tests} tests · ${job.receipt.failed} failed · ${job.receipt.skipped} skipped` : "—"}</td>
                 </tr>

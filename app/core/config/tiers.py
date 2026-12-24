@@ -125,6 +125,10 @@ SETTING_TIERS: Final[dict[str, Tier]] = {
     "dashboard_bootstrap_token": "T0",
     # advertised client-facing address; differs per deployment
     "connect_address": "T1",
+    # each replica may reach its own (for example loopback sidecar) companion,
+    # and the token is only valid for the URL it is paired with
+    "compute_companion_url": "T1",
+    "compute_companion_token": "T1",
     # per-process asyncio.Semaphore capacity, same class as bulkhead_proxy_limit
     "proxy_response_create_limit": "T1",
     "proxy_account_response_create_limit": "T3",

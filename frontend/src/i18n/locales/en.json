@@ -560,6 +560,7 @@
   "automations.toasts.updated": "Automation updated",
   "automations.toasts.updateFailed": "Failed to update automation",
   "automations.types.daily": "Daily refresh",
+  "cloudCompute.githubRunner": "GitHub runner",
   "common.language": "Language",
   "common.english": "English",
   "common.chinese": "简体中文",
