@@ -141,7 +141,7 @@ async def test_retired_runner_keeps_capacity_readable():
     from app.modules.dashboard.cloud_compute import read_cloud_status
 
     now = datetime.now(UTC)
-    job = dict(
+    job: dict[str, object] = dict(
         id="runner-1",
         workload="ci",
         revision="a" * 40,
