@@ -138,3 +138,24 @@ it("shows companion accounts and runner jobs without missing details", async () 
   expect(screen.queryByRole("button")).toBeNull();
   expect(document.body).not.toHaveTextContent(/null|undefined/);
 });
+
+it("shows whether each task passed or failed", async () => {
+  const created = "2026-12-01T00:00:00Z";
+  const job = { workload: "agent-task", revision: null, seat: "builder", thread: null, created, state: "reported" };
+  const receipt = { exit: 0, seconds: 134.1, tests: 417, skipped: 0, failed: 0 };
+  server.use(http.get("/api/dashboard/cloud-compute", () => HttpResponse.json({
+    status: "current", checked: created, accounts: [],
+    jobs: [
+      { ...job, id: "good", receipt },
+      { ...job, id: "bad-test", receipt: { ...receipt, exit: 1, failed: 2 } },
+      { ...job, id: "bad-exit", receipt: { ...receipt, exit: 2 } },
+      { ...job, id: "no-counts", receipt: null },
+    ],
+  })));
+  renderWithProviders(<CloudCompute />);
+  const result = async (id: string) => [...(await screen.findByText(id)).closest("tr")!.cells].at(-1)!.textContent;
+  expect(await result("good")).toBe("Passed · 134.1s · exit 0 · 417 tests · 0 failed · 0 skipped");
+  expect(await result("bad-test")).toMatch(/^Failed · /);
+  expect(await result("bad-exit")).toMatch(/^Failed · /);
+  expect(await result("no-counts")).toBe("—");
+});

@@ -144,7 +144,7 @@ function CloudPage() {
                   <td>{job.workload === "agent-task" ? "Agent task" : job.workload === "github-runner" ? t("cloudCompute.githubRunner") : job.workload}</td><td>{job.seat ?? "Unassigned"}</td>
                   <td>{!job.revision || job.revision === "0".repeat(40) ? "—" : <span title={job.revision}>{job.revision.slice(0, 9)}</span>}</td><td>{localTime(job.created)}</td>
                   <td>{job.state === "unknown" ? "Needs reconciliation" : job.state}</td>
-                  <td>{job.receipt ? `${job.receipt.seconds}s · exit ${job.receipt.exit} · ${job.receipt.tests} tests · ${job.receipt.failed} failed · ${job.receipt.skipped} skipped` : "—"}</td>
+                  <td>{job.receipt ? `${t(job.receipt.exit || job.receipt.failed ? "cloudCompute.failed" : "cloudCompute.passed")} · ${job.receipt.seconds}s · exit ${job.receipt.exit} · ${job.receipt.tests} tests · ${job.receipt.failed} failed · ${job.receipt.skipped} skipped` : "—"}</td>
                 </tr>
               ))}</tbody>
             </table>
