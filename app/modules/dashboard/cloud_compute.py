@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, PrivateAttr, ValidationError, computed_field
+from pydantic import AwareDatetime, BeforeValidator, Field, PrivateAttr, ValidationError, computed_field
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -74,6 +74,11 @@ class Result(DashboardModel):
     failed: int
 
 
+def _complete_result(value: object) -> object:
+    """Dispatchers also keep recovery notes in this field. Those are not a result."""
+    return None if isinstance(value, dict) and not Result.model_fields.keys() <= value.keys() else value
+
+
 class Job(DashboardModel):
     id: Alias
     workload: Alias
@@ -84,7 +89,7 @@ class Job(DashboardModel):
     created: AwareDatetime
     started: AwareDatetime | None
     finished: AwareDatetime | None
-    receipt: Result | None
+    receipt: Annotated[Result | None, BeforeValidator(_complete_result)]
 
 
 class CloudStatus(DashboardModel):
@@ -126,7 +131,6 @@ async def read_cloud_status(session: AsyncSession) -> CloudStatus:
             for job in snapshot.jobs:
                 if job.workload == "agent-task":
                     job.thread = None
-                    job.receipt = None
             return snapshot
     except (SQLAlchemyError, ValidationError, TypeError):
         # Never pass database errors or unvalidated payloads to the client.
