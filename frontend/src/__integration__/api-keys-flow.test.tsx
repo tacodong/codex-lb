@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import App from "@/App";
+// Load the lazy dialogs here so a slow disk cannot use up the test timeouts.
+import "@/features/api-keys/components/api-key-create-dialog";
+import "@/features/api-keys/components/api-key-edit-dialog";
 import { renderWithProviders } from "@/test/utils";
 
 function getParentRow(cell: HTMLElement): HTMLElement {
@@ -28,7 +31,7 @@ describe("api keys flow integration", () => {
     const createButton = await screen.findByRole("button", { name: "Create key" });
     expect(createButton).toBeInTheDocument();
     await user.click(createButton);
-    await user.type(screen.getByLabelText("Name"), createdName);
+    await user.type(await screen.findByLabelText("Name"), createdName);
     await user.click(screen.getByRole("button", { name: "Create" }));
 
     const createdDialog = await screen.findByRole("dialog", { name: "API key created" });
@@ -74,7 +77,7 @@ describe("api keys flow integration", () => {
     renderWithProviders(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Create key" }));
-    await user.type(screen.getByLabelText("Name"), "Scoped Integration Key");
+    await user.type(await screen.findByLabelText("Name"), "Scoped Integration Key");
     await user.click(await screen.findByRole("button", { name: "All accounts" }));
     await user.click(screen.getByRole("menuitemcheckbox", { name: /primary@example\.com/i }));
     await user.keyboard("{Escape}");
