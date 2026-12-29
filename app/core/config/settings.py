@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from dotenv import dotenv_values
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.auth.dashboard_mode import DashboardAuthMode, normalize_dashboard_auth_proxy_header
@@ -293,6 +293,28 @@ def _normalize_cidr_list(value: StringListInput, *, field_name: str, invalid_lab
     return cidrs
 
 
+class ComputeQuotaPolicy(BaseModel):
+    compute_plans: frozenset[str] = Field(min_length=1)
+    weekly_only_plans: frozenset[str] = Field(min_length=1)
+    short_reserve_pct: float = Field(default=20, gt=0, lt=100)
+    weekly_reserve_pct: float = Field(default=30, gt=0, lt=100)
+    weekly_crossover_pct: float = Field(default=50, gt=0, lt=100)
+
+    @field_validator("compute_plans", "weekly_only_plans")
+    @classmethod
+    def normalize_plans(cls, plans: frozenset[str]) -> frozenset[str]:
+        normalized = frozenset(plan.strip().lower() for plan in plans)
+        if "" in normalized:
+            raise ValueError("account plan names must be nonempty")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_disjoint_plans(self) -> ComputeQuotaPolicy:
+        if self.compute_plans & self.weekly_only_plans:
+            raise ValueError("compute_plans and weekly_only_plans must be disjoint")
+        return self
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="CODEX_LB_",
@@ -303,6 +325,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Field(default_factory=_default_home_dir)
     database_url: str = DEFAULT_DATABASE_URL
+    # Opt-in, replica-wide reserve for seats that also run native compute jobs.
+    proxy_compute_quota_policy: ComputeQuotaPolicy | None = None
     # Pool timeout and recycle are fixed constants in ``app/db/session.py``;
     # the background-task engine always derives its pool sizing from the two
     # settings below. Defaults are sized so one replica's two pooled engines

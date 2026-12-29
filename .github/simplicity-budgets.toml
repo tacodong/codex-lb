@@ -64,7 +64,7 @@ max_items = 6
 # 96 -> 98 compute_companion_url and compute_companion_token (the address and
 # credential of an optional external service have no default to hardcode, and
 # each replica may reach its own companion, so they are topology).
-max = 98
+max = 99
 
 [root_files]
 # Complete allowlist of tracked repository-root entries (files and

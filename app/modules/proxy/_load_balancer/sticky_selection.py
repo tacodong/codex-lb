@@ -166,6 +166,28 @@ def prepare_selection_states(
     )
 
 
+def apply_compute_quota_admission(
+    states: list[AccountState],
+    *,
+    traffic_class: TrafficClass,
+    has_required_owner: bool,
+) -> list[AccountState]:
+    if has_required_owner:
+        return states
+    admitted = []
+    for state in states:
+        if state.compute_quota_reserved:
+            continue
+        if (
+            traffic_class == TRAFFIC_CLASS_FOREGROUND
+            and state.compute_foreground_policy is not None
+            and state.routing_policy != ROUTING_POLICY_PRESERVE
+        ):
+            state.routing_policy = state.compute_foreground_policy
+        admitted.append(state)
+    return admitted
+
+
 class StickySelectionOwner(Protocol):
     _clock: Clock
     _runtime: dict[str, RuntimeState]
@@ -310,6 +332,7 @@ class StickySelectionRequest(Generic[SelectionInputsT]):
     relative_availability_power: float
     relative_availability_top_k: int
     required_account_id: str | None
+    owner_restricted_selection: bool
     budget_threshold_pct: float
     secondary_budget_threshold_pct: float
     routing_costs_by_account_id: RoutingCostsByAccount | None
@@ -578,15 +601,6 @@ async def run_sticky_selection_path(
                     for account_id, account in account_map.items()
                     if account_id not in retired_legacy_owner_account_ids
                 }
-            effective_routing_costs = (
-                routing_costs_by_account_id
-                if routing_costs_by_account_id is not None
-                else build_routing_costs(
-                    settings=selection_inputs.quota_planner_settings,
-                    states=states,
-                    now=datetime.fromtimestamp(owner._clock.time(), timezone.utc),
-                )
-            )
             # Key shape is deliberately irrelevant here. Only typed
             # source provenance created by the affinity parser can
             # grant mobility; otherwise a crafted hard turn-state key
@@ -629,6 +643,20 @@ async def run_sticky_selection_path(
                     error_message=_AMBIGUOUS_CONVERSATION_OWNER_MESSAGE,
                     error_code=_AMBIGUOUS_CONVERSATION_OWNER_CODE,
                 )
+            states = apply_compute_quota_admission(
+                states,
+                traffic_class=traffic_class,
+                has_required_owner=hard_sticky or request.owner_restricted_selection,
+            )
+            effective_routing_costs = (
+                routing_costs_by_account_id
+                if routing_costs_by_account_id is not None
+                else build_routing_costs(
+                    settings=selection_inputs.quota_planner_settings,
+                    states=states,
+                    now=datetime.fromtimestamp(owner._clock.time(), timezone.utc),
+                )
+            )
             # Fair share is measured against the full candidate pool, before
             # hard-sticky narrows selection to the owner account.
             fair_share_candidate_ids = [state.account_id for state in states]

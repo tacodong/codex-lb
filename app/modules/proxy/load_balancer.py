@@ -39,7 +39,7 @@ from app.core.balancer import (
 from app.core.balancer.types import UpstreamError
 from app.core.clock import REAL_CLOCK, Clock
 from app.core.config.dashboard_overrides import with_dashboard_overrides
-from app.core.config.settings import get_settings
+from app.core.config.settings import ComputeQuotaPolicy, get_settings
 from app.core.config.settings_cache import get_settings_cache
 from app.core.crypto import TokenEncryptor
 from app.core.metrics.prometheus import (
@@ -885,6 +885,7 @@ class LoadBalancer:
                     relative_availability_power=relative_availability_power,
                     relative_availability_top_k=relative_availability_top_k,
                     required_account_id=required_account_id,
+                    owner_restricted_selection=owner_restricted_selection,
                     budget_threshold_pct=budget_threshold_pct,
                     secondary_budget_threshold_pct=secondary_budget_threshold_pct,
                     routing_costs_by_account_id=routing_costs_by_account_id,
@@ -962,6 +963,7 @@ class LoadBalancer:
                     relative_availability_power=relative_availability_power,
                     relative_availability_top_k=relative_availability_top_k,
                     required_account_id=required_account_id,
+                    owner_restricted_selection=owner_restricted_selection,
                     budget_threshold_pct=budget_threshold_pct,
                     secondary_budget_threshold_pct=secondary_budget_threshold_pct,
                     routing_costs_by_account_id=routing_costs_by_account_id,
@@ -2113,6 +2115,7 @@ def _build_states(
     states: list[AccountState] = []
     account_map: dict[str, Account] = {}
 
+    compute_quota_policy: ComputeQuotaPolicy | None = getattr(get_settings(), "proxy_compute_quota_policy", None)
     for account in accounts:
         secondary_entry: UsageHistory | AdditionalUsageHistory | None = latest_secondary.get(account.id)
         if account.id not in ignore_standard_quota_account_ids:
@@ -2135,6 +2138,10 @@ def _build_states(
             now=now,
             routing_tunables=tunables,
         )
+        if compute_quota_policy is not None and account.id not in ignore_standard_quota_account_ids:
+            _apply_compute_quota_policy(
+                state, compute_quota_policy, latest_primary.get(account.id), secondary_entry, now=now
+            )
         if routing_policy_override is not None and account.id in ignore_standard_quota_account_ids:
             state.routing_policy = routing_policy_override
         state.ignore_standard_quota = account.id in ignore_standard_quota_account_ids
@@ -2142,6 +2149,61 @@ def _build_states(
         account_map[account.id] = account
     apply_latency_cohort_weights(states, runtime, now=now, model=model, log_transitions=log_weight_transitions)
     return states, account_map
+
+
+def _apply_compute_quota_policy(
+    state: AccountState,
+    policy: ComputeQuotaPolicy,
+    primary: UsageHistory | AdditionalUsageHistory | None,
+    secondary: UsageHistory | AdditionalUsageHistory | None,
+    *,
+    now: float,
+) -> None:
+    plan = (state.plan_type or "").strip().lower()
+
+    def current_sample(entry: UsageHistory | AdditionalUsageHistory | None) -> bool:
+        return (
+            entry is not None
+            and entry.reset_at is not None
+            and entry.reset_at > now
+            and _usage_entry_is_recent_enough(entry.recorded_at, now=now)
+        )
+
+    if plan in policy.compute_plans:
+        state.compute_quota_reserved = not (
+            primary is not None
+            and usage_core.is_primary_window_minutes(state.primary_window_minutes)
+            and current_sample(primary)
+            and state.used_percent is not None
+            and state.used_percent < 100 - policy.short_reserve_pct
+            and secondary is not None
+            and usage_core.is_weekly_window_minutes(secondary.window_minutes)
+            and current_sample(secondary)
+            and state.secondary_used_percent is not None
+            and state.secondary_used_percent < 100 - policy.weekly_reserve_pct
+        )
+        state.compute_foreground_policy = _ROUTING_POLICY_NORMAL
+    elif plan in policy.weekly_only_plans:
+        # Weekly-only plans may store their weekly quota in the primary row.
+        weekly = max(
+            (
+                entry
+                for entry in (primary, secondary)
+                if entry is not None and usage_core.is_weekly_window_minutes(entry.window_minutes)
+            ),
+            key=lambda entry: entry.recorded_at,
+            default=None,
+        )
+        state.compute_foreground_policy = (
+            ROUTING_POLICY_BURN_FIRST
+            if weekly is not None
+            and not usage_core.is_primary_window_minutes(state.primary_window_minutes)
+            and current_sample(weekly)
+            and state.secondary_reset_at == weekly.reset_at
+            and state.secondary_used_percent is not None
+            and state.secondary_used_percent < 100 - policy.weekly_crossover_pct
+            else ROUTING_POLICY_PRESERVE
+        )
 
 
 def effective_routing_tunables(dashboard_settings: object | None = None) -> RoutingTunables:

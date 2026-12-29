@@ -41,6 +41,7 @@ from app.modules.proxy._load_balancer.sticky_selection import (
     _clone_account,
     _filter_states_for_account_caps,
     _select_account_preferring_budget_safe,
+    apply_compute_quota_admission,
 )
 from app.modules.proxy._load_balancer.tunables import RoutingTunables
 from app.modules.proxy._load_balancer.types import AccountConcurrencyCaps, AccountLease, AccountLeaseKind, RuntimeState
@@ -298,6 +299,9 @@ async def run_opportunistic_admission(
             soft_drain_enabled=request.soft_drain_enabled,
             model=request.model,
         )
+        states = apply_compute_quota_admission(
+            states, traffic_class=TRAFFIC_CLASS_OPPORTUNISTIC, has_required_owner=False
+        )
         selection_states, cap_closed = _account_cap_closed(request, states)
         if cap_closed is not None:
             return cap_closed
@@ -310,6 +314,9 @@ async def run_opportunistic_admission(
                 routing_tunables=request.routing_tunables,
                 soft_drain_enabled=request.soft_drain_enabled,
                 model=request.model,
+            )
+            states = apply_compute_quota_admission(
+                states, traffic_class=TRAFFIC_CLASS_OPPORTUNISTIC, has_required_owner=False
             )
             selection_states, cap_closed = _account_cap_closed(request, states)
             if cap_closed is not None:

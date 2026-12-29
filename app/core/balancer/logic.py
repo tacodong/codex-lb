@@ -146,6 +146,8 @@ class AccountState:
     leased_tokens: float = 0.0
     routing_policy: str = ROUTING_POLICY_NORMAL
     ignore_standard_quota: bool = False
+    compute_quota_reserved: bool = False
+    compute_foreground_policy: str | None = None
     # Multiplier applied to this candidate's draw weight by the weighted
     # strategies (``capacity_weighted``, ``relative_availability``); ``1.0`` is
     # neutral. The balancer derives it from the account's recent upstream

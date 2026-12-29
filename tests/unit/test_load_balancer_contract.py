@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import app.modules.proxy.load_balancer as load_balancer_module
+from app.core.config.settings import ComputeQuotaPolicy
 from app.db.models import Account, AccountStatus, StickySession, StickySessionKind, UsageHistory
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.repository import ApiKeysRepository
@@ -220,6 +221,66 @@ async def test_public_selection_returns_a_detached_success(selection_cache: Acco
 
     selection.account.email = "mutated@example.com"
     assert persisted.email == "contract-success@example.com"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("premium_used", "short_used", "weekly_used", "stale", "sticky", "owned", "chosen"),
+    [
+        (49, 10, 10, False, False, False, "premium"),
+        (50, 10, 10, False, True, False, "compute"),
+        (60, 80, 10, False, False, False, "premium"),
+        (60, 10, 70, False, True, False, "premium"),
+        (60, 10, 10, True, False, False, "premium"),
+        (49, 80, 10, False, True, True, "compute"),
+    ],
+)
+async def test_compute_quota_crossover_on_public_selection(
+    monkeypatch: pytest.MonkeyPatch,
+    selection_cache: AccountSelectionCache,
+    premium_used: float,
+    short_used: float,
+    weekly_used: float,
+    stale: bool,
+    sticky: bool,
+    owned: bool,
+    chosen: str,
+) -> None:
+    policy = ComputeQuotaPolicy(compute_plans={"team"}, weekly_only_plans={"self_serve_business_prolite"})
+    monkeypatch.setattr(
+        load_balancer_module,
+        "get_settings",
+        lambda: SimpleNamespace(circuit_breaker_enabled=False, proxy_compute_quota_policy=policy),
+    )
+    premium = _account("premium")
+    premium.plan_type = "self_serve_business_prolite"
+    premium.routing_policy = "burn_first"
+    compute = _account("compute")
+    compute.plan_type = "team"
+    premium_weekly = _usage_row(1, premium.id, window="secondary", used_percent=premium_used)
+    premium_weekly.window = "primary"
+    short = _usage_row(2, compute.id, window="primary", used_percent=short_used)
+    if stale:
+        short.recorded_at = datetime(2020, 1, 1, tzinfo=UTC)
+    balancer, _, _, sticky_repo = _balancer(
+        [premium, compute],
+        selection_cache,
+        primary={premium.id: premium_weekly, compute.id: short},
+        secondary={compute.id: _usage_row(3, compute.id, window="secondary", used_percent=weekly_used)},
+    )
+    if owned:
+        sticky_repo.account_id = compute.id
+
+    result = await balancer.select_account(
+        sticky_key="test-quota-reserve" if sticky else None,
+        sticky_kind=StickySessionKind.CODEX_SESSION if owned else StickySessionKind.PROMPT_CACHE if sticky else None,
+        routing_strategy="capacity_weighted",
+    )
+
+    assert result.account is not None
+    assert result.account.id == chosen
+    assert premium.routing_policy == "burn_first"
+    assert compute.status == AccountStatus.ACTIVE
 
 
 @pytest.mark.asyncio
