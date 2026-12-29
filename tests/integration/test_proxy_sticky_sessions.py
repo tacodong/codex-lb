@@ -10,7 +10,9 @@ from typing import cast
 import pytest
 from sqlalchemy import text, update
 
+import app.modules.proxy.load_balancer as load_balancer_module
 import app.modules.proxy.service as proxy_module
+from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.openai.models import OpenAIResponsePayload
 from app.core.utils.time import naive_utc_to_epoch, utcnow
@@ -43,11 +45,11 @@ def _encode_jwt(payload: dict) -> str:
     return f"header.{body}.sig"
 
 
-def _make_auth_json(account_id: str, email: str) -> dict:
+def _make_auth_json(account_id: str, email: str, *, plan_type: str = "plus") -> dict:
     payload = {
         "email": email,
         "chatgpt_account_id": account_id,
-        "https://api.openai.com/auth": {"chatgpt_plan_type": "plus"},
+        "https://api.openai.com/auth": {"chatgpt_plan_type": plan_type},
     }
     return {
         "tokens": {
@@ -59,8 +61,8 @@ def _make_auth_json(account_id: str, email: str) -> dict:
     }
 
 
-async def _import_account(async_client, account_id: str, email: str) -> str:
-    auth_json = _make_auth_json(account_id, email)
+async def _import_account(async_client, account_id: str, email: str, *, plan_type: str = "plus") -> str:
+    auth_json = _make_auth_json(account_id, email, plan_type=plan_type)
     files = {"auth_json": ("auth.json", json.dumps(auth_json), "application/json")}
     response = await async_client.post("/api/accounts/import", files=files)
     assert response.status_code == 200
@@ -90,6 +92,7 @@ def _install_proxy_settings_cache(
     monkeypatch: pytest.MonkeyPatch,
     *,
     sticky_threads_enabled: bool,
+    routing_strategy: str = "usage_weighted",
     prefer_earlier_reset_accounts: bool = False,
     openai_cache_affinity_max_age_seconds: int = 300,
     sticky_reallocation_budget_threshold_pct: float = 95.0,
@@ -100,7 +103,7 @@ def _install_proxy_settings_cache(
         sticky_threads_enabled=sticky_threads_enabled,
         openai_cache_affinity_max_age_seconds=openai_cache_affinity_max_age_seconds,
         sticky_reallocation_budget_threshold_pct=sticky_reallocation_budget_threshold_pct,
-        routing_strategy="usage_weighted",
+        routing_strategy=routing_strategy,
         proxy_request_budget_seconds=proxy_request_budget_seconds,
         compact_request_budget_seconds=75.0,
         transcription_request_budget_seconds=120.0,
@@ -118,6 +121,59 @@ def _install_proxy_settings_cache(
     )
     monkeypatch.setattr(proxy_module, "get_settings_cache", lambda: _SettingsCache(settings))
     monkeypatch.setattr(proxy_module, "get_settings", lambda: settings)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("premium_used", "short_used", "expected"),
+    [(49, 10, "premium"), (50, 10, "compute"), (60, 80, "premium")],
+)
+async def test_backend_responses_preserves_compute_headroom(
+    async_client, monkeypatch, premium_used, short_used, expected
+):
+    monkeypatch.setenv(
+        "CODEX_LB_PROXY_COMPUTE_QUOTA_POLICY",
+        '{"compute_plans":["team"],"weekly_only_plans":["self_serve_business_prolite"]}',
+    )
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+    finally:
+        get_settings.cache_clear()
+    monkeypatch.setattr(load_balancer_module, "get_settings", lambda: settings)
+    _install_proxy_settings_cache(monkeypatch, sticky_threads_enabled=False, routing_strategy="capacity_weighted")
+    premium_id = await _import_account(
+        async_client, "premium", "premium@example.com", plan_type="self_serve_business_prolite"
+    )
+    compute_id = await _import_account(async_client, "compute", "compute@example.com", plan_type="team")
+    now_epoch = naive_utc_to_epoch(utcnow())
+    async with SessionLocal() as session:
+        usage = UsageRepository(session)
+        for account_id, window, used, minutes in (
+            (premium_id, "primary", premium_used, 10_080),
+            (compute_id, "primary", short_used, 300),
+            (compute_id, "secondary", 10, 10_080),
+        ):
+            await usage.add_entry(
+                account_id=account_id,
+                window=window,
+                used_percent=used,
+                reset_at=now_epoch + minutes * 60,
+                window_minutes=minutes,
+            )
+    seen: list[str] = []
+
+    async def fake_stream(payload, headers, access_token, account_id, **kwargs):
+        seen.append(account_id)
+        yield 'data: {"type":"response.completed","response":{"id":"resp_reserve"}}\n\n'
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
+    response = await async_client.post(
+        "/backend-api/codex/responses",
+        json={"model": "gpt-5.1", "instructions": "hi", "input": [], "stream": True},
+    )
+    assert response.status_code == 200
+    assert seen == [expected]
 
 
 @pytest.mark.asyncio

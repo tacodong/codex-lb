@@ -36,6 +36,8 @@ TIERS: Final[tuple[Tier, ...]] = ("T0", "T1", "T2", "T3", "T4")
 SETTING_TIERS: Final[dict[str, Tier]] = {
     "data_dir": "T0",
     "database_url": "T0",
+    # Account pool composition is deployment-owned and shared by its serving replicas.
+    "proxy_compute_quota_policy": "T1",
     "database_pool_size": "T1",
     "database_max_overflow": "T1",
     "database_migrate_on_startup": "T0",

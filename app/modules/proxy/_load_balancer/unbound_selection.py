@@ -27,6 +27,7 @@ from app.modules.proxy._load_balancer.sticky_selection import (
     _filter_states_for_account_caps,
     _probing_result_requires_recovery_reservation,
     _select_account_preferring_budget_safe,
+    apply_compute_quota_admission,
 )
 from app.modules.proxy._load_balancer.tunables import RoutingTunables
 from app.modules.proxy._load_balancer.types import (
@@ -65,6 +66,7 @@ class UnboundSelectionRequest(Generic[SelectionInputsT]):
     relative_availability_power: float
     relative_availability_top_k: int
     required_account_id: str | None
+    owner_restricted_selection: bool
     budget_threshold_pct: float
     secondary_budget_threshold_pct: float
     routing_costs_by_account_id: RoutingCostsByAccount | None
@@ -161,6 +163,9 @@ async def run_unbound_selection_path(
                 redact_sensitive_details=redact_sensitive_details,
                 routing_tunables=routing_tunables,
                 model=request.model,
+            )
+            states = apply_compute_quota_admission(
+                states, traffic_class=traffic_class, has_required_owner=request.owner_restricted_selection
             )
             effective_routing_costs = (
                 routing_costs_by_account_id

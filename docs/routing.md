@@ -52,6 +52,24 @@ If a thread's owner account becomes unavailable, requests that still require tha
 
 Account pages display each window as **percent remaining**; the sticky reallocation thresholds in Settings are **percent used**. A `Sticky secondary threshold` of `70` means "move sticky sessions off an account once more than 70% of its secondary (weekly or monthly) window has been used" — in quota terms, once less than 30% remains. Note that routing evaluates thresholds against reported usage **plus temporary in-flight pressure** (concurrent requests and leased tokens), so reallocation can begin slightly before the raw account-page numbers reach the threshold. The size of that pressure (in-flight penalty per request, leased-token weight), the account lease TTL, the overload isolation window and the error-rate weighting switch are dashboard settings under **Settings → Advanced → Routing weights and overload isolation**; a field left empty inherits the environment value or the default.
 
+### Reserve quota for compute accounts
+
+Set `CODEX_LB_PROXY_COMPUTE_QUOTA_POLICY` on the serving replicas to define two account plan groups. For example:
+
+```json
+{
+  "compute_plans": ["team"],
+  "weekly_only_plans": ["prolite"],
+  "short_reserve_pct": 20,
+  "weekly_reserve_pct": 30,
+  "weekly_crossover_pct": 50
+}
+```
+
+With **Capacity weighted** routing, fresh foreground selection prefers weekly-only accounts above the crossover, then compute accounts above both reserves, then weekly-only overflow. Explicit **Preserve** still applies. Plan names come from the deployment's account inventory. Reserve checks require fresh usage and reset evidence and include estimated in-flight pressure. The policy filters new proxy admissions. Existing account-owned continuations and independently authenticated compute jobs use their own admission rules. A running request can take a window below the reserve between usage refreshes.
+
+See the [account-routing contract](https://github.com/tacodong/codex-lb/tree/codex/stability-beta9-base/openspec/specs/account-routing).
+
 ### Prefer earlier reset
 
 When enabled and several accounts are otherwise eligible, selection is restricted to the accounts whose selected quota window (5h or weekly) resets soonest. Weekly resets are compared in whole-day buckets; when the selected window has no known reset time, the other window is used as a fallback. The preference applies to the `Capacity weighted`, `Usage weighted`, and `Fill first` strategies; the fixed-order and draw-based strategies (`Round robin`, `Relative availability`, `Sequential drain`, `Reset drain`, `Single account`) ignore it.
