@@ -2017,6 +2017,11 @@ class LoadBalancer:
                 persisted = await self._persist_state_if_current(accounts_repo, account, state)
                 if not persisted:
                     stale_account_ids.add(account.id)
+        if stale_account_ids:
+            # A failed conditional write proves our snapshot is stale. Fence
+            # in-flight fills before bounded reselection reads the same row.
+            # The losing writer has no change to broadcast to other replicas.
+            self._selection_inputs_cache.invalidate(propagate=False)
         return stale_account_ids
 
     async def _persist_state(

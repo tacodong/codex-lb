@@ -36,6 +36,8 @@ from app.core.config.settings_cache import get_settings_cache
 from app.core.utils.request_id import get_request_id
 from app.db.models import Account, AccountStatus, ApiKeyUsageReservation, RequestLog
 from app.db.session import SessionLocal
+from app.dependencies import get_proxy_service_for_app
+from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import (
     ApiKeyCreateData,
@@ -45,6 +47,7 @@ from app.modules.api_keys.service import (
     LimitRuleInput,
 )
 from app.modules.proxy._service.websocket import mixin as websocket_mixin_module
+from app.modules.proxy.account_cache import AccountSelectionCache
 from app.modules.proxy.affinity import _codex_session_selection_key
 from app.modules.proxy.capability_routing import (
     REQUIRED_CAPABILITY_HEADER,
@@ -14403,3 +14406,91 @@ def test_backend_responses_websocket_re_sends_an_anchored_accepted_failure_in_a_
     assert "previous_response_id" not in replayed_payload
     assert replayed_payload["input"] == [failover.HISTORICAL_INPUT, failover.FOLLOW_UP_INPUT]
     assert other_account_upstream.sent_text == []
+
+
+def test_backend_responses_websocket_second_accepted_overload_ends_replay(app_instance, monkeypatch):
+    def overloaded(response_id: str) -> _SequencedUpstreamWebSocket:
+        return _SequencedUpstreamWebSocket(
+            [],
+            deferred_message_batches=[
+                [
+                    *_accepted_output_free_prelude(response_id),
+                    _ws_event(
+                        {
+                            "type": "error",
+                            "error": {
+                                "type": "service_unavailable_error",
+                                "code": "server_is_overloaded",
+                                "message": "Our servers are currently overloaded. Please try again later.",
+                            },
+                        }
+                    ),
+                ]
+            ],
+        )
+
+    first, second = overloaded("resp_first"), overloaded("resp_second")
+    failover = _TwoAccountWebSocketFailover(first, second)
+    failover.install(monkeypatch)
+
+    events, disconnect = failover.run(app_instance)
+
+    assert disconnect is None
+    assert [event["type"] for event in events] == ["response.created", "response.in_progress", "error"]
+    assert events[-1]["error"]["code"] == "server_is_overloaded"
+    failover.assert_retried_on_another_account()
+    assert not failover.refused_connects
+    assert len(first.sent_text) == len(second.sent_text) == 1
+    assert json.loads(first.sent_text[0])["model"] == json.loads(second.sent_text[0])["model"]
+
+
+def test_backend_responses_websocket_refreshes_lost_reset_race(app_instance, monkeypatch):
+    upstream = _recovered_upstream("resp_reset")
+    original = AccountsRepository.update_status_if_current
+    writes = []
+
+    async def seed():
+        async with SessionLocal() as session:
+            session.add(
+                Account(
+                    id="acct_reset",
+                    chatgpt_account_id="acct_reset",
+                    email="reset@example.com",
+                    plan_type="plus",
+                    access_token_encrypted=b"access",
+                    refresh_token_encrypted=b"refresh",
+                    id_token_encrypted=b"id",
+                    last_refresh=proxy_module.utcnow(),
+                    status=AccountStatus.RATE_LIMITED,
+                    reset_at=int(time.time()) - 60,
+                )
+            )
+            await session.commit()
+
+    async def lose_reset(self, *args, **kwargs):
+        # Commit the competing selector's recovery before this selector's CAS.
+        if not writes:
+            assert await original(self, *args, **kwargs)
+        writes.append(kwargs["expected_status"])
+        return await original(self, *args, **kwargs)
+
+    async def open_upstream(self, account, headers, **kwargs):
+        assert account.id == "acct_reset"
+        return account, upstream
+
+    monkeypatch.setattr(AccountsRepository, "update_status_if_current", lose_reset)
+    monkeypatch.setattr(proxy_module.ProxyService, "_try_open_websocket_connect_attempt", open_upstream)
+    monkeypatch.setattr(proxy_api_module, "_websocket_firewall_denial_response", AsyncMock(return_value=None))
+    monkeypatch.setattr(proxy_api_module, "validate_proxy_api_key_authorization", AsyncMock(return_value=None))
+    with TestClient(app_instance) as client:
+        assert client.portal is not None
+        client.portal.call(seed)
+        balancer = get_proxy_service_for_app(app_instance)._load_balancer
+        monkeypatch.setattr(balancer, "_selection_inputs_cache", AccountSelectionCache(ttl_seconds=60))
+        with client.websocket_connect("/backend-api/codex/responses") as websocket:
+            websocket.send_json(_websocket_response_create("hello"))
+            assert websocket.receive_json()["type"] == "response.created"
+            assert websocket.receive_json()["type"] == "response.completed"
+    assert writes == [AccountStatus.RATE_LIMITED]
+    assert len(upstream.sent_text) == 1
+    assert json.loads(upstream.sent_text[0])["model"] == "gpt-5.4"

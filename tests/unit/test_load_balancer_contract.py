@@ -981,3 +981,48 @@ async def test_non_sticky_cache_generation_change_reselects_and_releases_once(
 
     await balancer.release_account_lease(selection.lease)
     assert await balancer.account_pressure_snapshot(account.id) == (0, 0, 0.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sticky", [False, True])
+async def test_concurrent_reset_refreshes_cached_selection(
+    selection_cache: AccountSelectionCache, monkeypatch: pytest.MonkeyPatch, sticky: bool
+) -> None:
+    account = _account("concurrent-reset")
+    account.status = AccountStatus.RATE_LIMITED
+    account.reset_at = int(datetime.now(UTC).timestamp()) - 60
+    balancer, repo, _, _ = _balancer([account], selection_cache)
+    original = repo.update_status_if_current
+    barrier = asyncio.Barrier(2)
+    writes = 0
+
+    async def compare_and_set(*args: Any, **kwargs: Any) -> bool:
+        nonlocal writes
+        writes += 1
+        if writes <= 2:
+            await asyncio.wait_for(barrier.wait(), timeout=3)
+        if account.status != kwargs["expected_status"]:
+            return False
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(repo, "update_status_if_current", compare_and_set)
+
+    async def select(key: str) -> AccountSelection:
+        return await balancer.select_account(
+            key if sticky else None,
+            sticky_kind=StickySessionKind.PROMPT_CACHE if sticky else None,
+            sticky_max_age_seconds=600 if sticky else None,
+            routing_strategy="usage_weighted",
+            lease_kind="stream",
+            concurrency_caps=AccountConcurrencyCaps(response_create_limit=2, stream_limit=2),
+        )
+
+    results = await asyncio.gather(select("one"), select("two"))
+    assert all(result.account is not None and result.lease is not None for result in results)
+    exhausted = await select("three")
+    assert exhausted.account is None and exhausted.lease is None
+    assert exhausted.error_code == "account_stream_cap"
+    assert writes == 2
+    for result in results:
+        await balancer.release_account_lease(result.lease)
+    assert await balancer.account_pressure_snapshot(account.id) == (0, 0, 0.0)
